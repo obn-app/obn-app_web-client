@@ -1,122 +1,108 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useEffect, useRef, useState } from 'react';
+import placesData from './places.json';
+import './App.css';
 
-function App() {
-  const [count, setCount] = useState(0)
+// Берем готовый движок напрямую из окна браузера (никаких ошибок Vite и Worker!)
+const maplibregl = window.maplibregl;
+
+// Координаты центра Обнинска [Долгота, Широта]
+const OBNINSK_CENTER = [36.6122, 55.0969];
+
+export default function App() {
+  const mapContainer = useRef(null);
+  const mapRef = useRef(null);
+  const markersRef = useRef([]);
+
+  const [showDefaultMapIcons, setShowDefaultMapIcons] = useState(false);
+
+  useEffect(() => {
+    if (!mapContainer.current || !maplibregl) return;
+
+    const map = new maplibregl.Map({
+      container: mapContainer.current,
+      style: 'https://tiles.openfreemap.org/styles/liberty',
+      center: OBNINSK_CENTER,
+      zoom: 13,
+      minZoom: 11
+    });
+
+    mapRef.current = map;
+    map.addControl(new maplibregl.NavigationControl(), 'top-right');
+
+    map.on('load', () => {
+      map.resize();
+
+      // 1. Управление слоями векторной карты
+      const layers = map.getStyle().layers || [];
+      layers.forEach((layer) => {
+        // Скрываем стандартные значки магазинов/кафе на векторной подложке
+        if (layer.id.includes('poi')) {
+          map.setLayoutProperty(layer.id, 'visibility', showDefaultMapIcons ? 'visible' : 'none');
+        }
+        // Пример изменения цвета зданий на векторной карте
+        if (layer.id.includes('building')) {
+          try {
+            map.setPaintProperty(layer.id, 'fill-color', '#dcdde1');
+          } catch (e) {}
+        }
+      });
+
+      // 2. Вывод наших маркеров из src/places.json
+      placesData.forEach((place) => {
+        if (!place.visible) return;
+
+        const marker = new maplibregl.Marker({ color: place.color || '#5B4DFF' })
+          .setLngLat([place.lng, place.lat])
+          .setPopup(
+            new maplibregl.Popup({ offset: 25 }).setHTML(
+              `<div style="font-family: sans-serif; padding: 4px;">
+                <h3 style="margin: 0 0 6px 0; font-size: 15px;">${place.title}</h3>
+                <p style="margin: 0; font-size: 13px; color: #555;">${place.description}</p>
+              </div>`
+            )
+          )
+          .addTo(map);
+
+        markersRef.current.push(marker);
+      });
+    });
+
+    return () => {
+      markersRef.current.forEach((m) => m.remove());
+      markersRef.current = [];
+      map.remove();
+      mapRef.current = null;
+    };
+  }, []);
+
+  const toggleMapPoi = (checked) => {
+    setShowDefaultMapIcons(checked);
+    const map = mapRef.current;
+    if (!map) return;
+
+    (map.getStyle().layers || []).forEach((layer) => {
+      if (layer.id.includes('poi')) {
+        map.setLayoutProperty(layer.id, 'visibility', checked ? 'visible' : 'none');
+      }
+    });
+  };
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+    <div className="app-container">
+      <header className="header">
+        <h1>Обнинск (MVP)</h1>
+        <div className="controls">
+          <label>
+            <input
+              type="checkbox"
+              checked={showDefaultMapIcons}
+              onChange={(e) => toggleMapPoi(e.target.checked)}
+            />
+            Значки магазинов/кафе на подложке
+          </label>
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+      </header>
+      <div ref={mapContainer} className="map-container" />
+    </div>
+  );
 }
-
-export default App
