@@ -3,28 +3,28 @@ import fallbackPlacesData from './places.json';
 import obninskBorder from './obninsk_border.json';
 import './App.css';
 
-// Берем движок MapLibre из глобального объекта window (подключен в index.html)[cite: 3]
+// Берем движок MapLibre из глобального объекта window (подключен в index.html)
 const maplibregl = window.maplibregl;
 
-// Адрес бэкенда берётся из .env (VITE_API_URL), по умолчанию — локальный порт 8000
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+// При проксировании через Vite оставляем пустую строку, чтобы запрос шёл на /api/places того же домена
+const API_URL = import.meta.env.VITE_API_URL || '';
 
-// 1. Центр Обнинска: [Долгота (Lng), Широта (Lat)][cite: 3]
+// 1. Центр Обнинска: [Долгота (Lng), Широта (Lat)]
 const OBNINSK_CENTER = [36.6010, 55.1040];
 
-// 2. Точный прямоугольник самой границы города (для автозума при старте)[cite: 3]
+// 2. Точный прямоугольник самой границы города (для автозума при старте)
 const CITY_FIT_BOUNDS = [
-  [36.5371, 55.0518], // Юго-западная крайняя точка контура[cite: 3]
-  [36.6652, 55.1566]  // Северо-восточная крайняя точка контура[cite: 3]
+  [36.5371, 55.0518], // Юго-западная крайняя точка контура
+  [36.6652, 55.1566]  // Северо-восточная крайняя точка контура
 ];
 
-// 3. Свободные рамки фиксации камеры (с запасом по ширине под экран ноутбука 16:9)[cite: 3]
+// 3. Свободные рамки фиксации камеры (с запасом по ширине под экран ноутбука 16:9)
 const OBNINSK_MAX_BOUNDS = [
-  [36.3200, 55.0100], // Юго-западный упор камеры [Lng, Lat][cite: 3]
-  [36.8800, 55.1950]  // Северо-восточный упор камеры [Lng, Lat][cite: 3]
+  [36.3200, 55.0100], // Юго-западный упор камеры [Lng, Lat]
+  [36.8800, 55.1950]  // Северо-восточный упор камеры [Lng, Lat]
 ];
 
-// 4. Внешний прямоугольник для затеняющей маски вокруг города[cite: 3]
+// 4. Внешний прямоугольник для затеняющей маски вокруг города
 const OUTER_BOX = [
   [35.0, 56.0],
   [38.0, 56.0],
@@ -96,7 +96,7 @@ export default function App() {
         duration: 0
       });
 
-      // 1. Скрываем чужие значки (POI) и перекрашиваем дома[cite: 3]
+      // 1. Скрываем чужие значки (POI) и перекрашиваем дома
       const layers = map.getStyle().layers || [];
       layers.forEach((layer) => {
         if (layer.id.includes('poi')) {
@@ -113,7 +113,7 @@ export default function App() {
         }
       });
 
-      // 2. GeoJSON-источник для маски (внешний мир минус контур из obninsk_border.json)[cite: 3]
+      // 2. GeoJSON-источник для маски (внешний мир минус контур из obninsk_border.json)
       map.addSource('obninsk-mask-source', {
         type: 'geojson',
         data: {
@@ -125,7 +125,7 @@ export default function App() {
         }
       });
 
-      // 3. GeoJSON-источник для самого контура и территории Обнинска[cite: 3]
+      // 3. GeoJSON-источник для самого контура и территории Обнинска
       map.addSource('obninsk-city-source', {
         type: 'geojson',
         data: {
@@ -137,7 +137,7 @@ export default function App() {
         }
       });
 
-      // Слой А: Полупрозрачная темная маска снаружи города[cite: 3]
+      // Слой А: Полупрозрачная темная маска снаружи города
       map.addLayer({
         id: 'obninsk-mask-layer',
         type: 'fill',
@@ -148,7 +148,7 @@ export default function App() {
         }
       });
 
-      // Слой Б: Легкая заливка внутри территории Обнинска[cite: 3]
+      // Слой Б: Легкая заливка внутри территории Обнинска
       map.addLayer({
         id: 'obninsk-city-fill',
         type: 'fill',
@@ -159,7 +159,7 @@ export default function App() {
         }
       });
 
-      // Слой В: Внешний мягкий ореол границы[cite: 3]
+      // Слой В: Внешний мягкий ореол границы
       map.addLayer({
         id: 'obninsk-border-glow',
         type: 'line',
@@ -172,7 +172,7 @@ export default function App() {
         }
       });
 
-      // Слой Г: Четкая линия административной границы[cite: 3]
+      // Слой Г: Четкая линия административной границы
       map.addLayer({
         id: 'obninsk-border-line',
         type: 'line',
@@ -185,7 +185,11 @@ export default function App() {
 
       // 4. Загружаем точки с бэкенда (/api/places); при ошибке используем fallbackPlacesData
       try {
-        const res = await fetch(`${API_URL}/api/places`);
+        const res = await fetch(`${API_URL}/api/places`, {
+          headers: {
+            'ngrok-skip-browser-warning': 'true'
+          }
+        });
         if (!res.ok) {
           throw new Error(`Ошибка ответа сервера: ${res.status}`);
         }
