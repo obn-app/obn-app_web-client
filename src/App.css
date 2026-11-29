@@ -58,3 +58,88 @@ html, body, #root {
   width: 100vw;
   height: 100vh;
 }
+
+/* Переключатель Карта / Лента */
+.view-switcher {
+  display: flex;
+  gap: 4px;
+  background: rgba(0, 0, 0, 0.06);
+  padding: 3px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
+
+.view-switcher button {
+  border: none;
+  background: transparent;
+  padding: 6px 14px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #555;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.view-switcher button:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+.view-switcher button.active {
+  background: #ffffff;
+  color: #1a1a1a;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+}
+
+/* Лента поверх карты */
+.feed {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 5;               /* ниже шапки (z-index: 10), выше карты */
+  overflow-y: auto;
+  background: #f4f5f9;
+  padding: 120px 16px 24px; /* отступ сверху, чтобы карточки не прятались под шапку */
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.place-card {
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 14px 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.place-card h3 {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1a1a1a;
+  margin-bottom: 6px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.place-card__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.place-card p {
+  font-size: 13px;
+  color: #555;
+  line-height: 1.45;
+}
+
+.feed-empty {
+  color: #777;
+  font-size: 14px;
+  text-align: center;
+  margin-top: 40px;
+}
