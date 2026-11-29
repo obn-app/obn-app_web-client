@@ -36,9 +36,13 @@ const OUTER_BOX = [
 export default function App() {
   const mapContainer = useRef(null);
   const mapRef = useRef(null);
-  const markersRef = useRef([]);
+  // Теперь это объект { key: marker }, чтобы находить маркер по id места
+  const markersRef = useRef({});
 
   const [showDefaultMapIcons, setShowDefaultMapIcons] = useState(false);
+  const [view, setView] = useState('map');          // 'map' | 'feed' — текущий режим
+  const [places, setPlaces] = useState([]);         // список мест для ленты
+  const [selectedPlace, setSelectedPlace] = useState(null); // место, выбранное из ленты
 
   useEffect(() => {
     if (!mapContainer.current || !maplibregl) return;
@@ -60,8 +64,8 @@ export default function App() {
     map.addControl(new maplibregl.NavigationControl(), 'top-right');
 
     const renderMarkers = (placesList) => {
-      markersRef.current.forEach((m) => m.remove());
-      markersRef.current = [];
+      Object.values(markersRef.current).forEach((m) => m.remove());
+      markersRef.current = {};
 
       if (!Array.isArray(placesList)) return;
 
@@ -84,7 +88,9 @@ export default function App() {
           )
           .addTo(map);
 
-        markersRef.current.push(marker);
+        // Ключ должен совпадать с key карточки в ленте
+        const key = place.id ?? place.title;
+        markersRef.current[key] = marker;
       });
     };
 
@@ -194,20 +200,54 @@ export default function App() {
           throw new Error(`Ошибка ответа сервера: ${res.status}`);
         }
         const placesFromApi = await res.json();
-        renderMarkers(Array.isArray(placesFromApi) ? placesFromApi : fallbackPlacesData);
+        const list = Array.isArray(placesFromApi) ? placesFromApi : fallbackPlacesData;
+        setPlaces(list);
+        renderMarkers(list);
       } catch (err) {
         console.error('Не удалось загрузить точки с бэкенда, используем локальный JSON:', err);
+        setPlaces(fallbackPlacesData);
         renderMarkers(fallbackPlacesData);
       }
     });
 
     return () => {
-      markersRef.current.forEach((m) => m.remove());
-      markersRef.current = [];
+      Object.values(markersRef.current).forEach((m) => m.remove());
+      markersRef.current = {};
       map.remove();
       mapRef.current = null;
     };
   }, []);
+
+  // Переход на карту и фокус на месте, выбранном из ленты
+  useEffect(() => {
+    if (!selectedPlace) return;
+    const map = mapRef.current;
+    if (!map) return;
+
+    const key = selectedPlace.id ?? selectedPlace.title;
+    const marker = markersRef.current[key];
+    if (!marker) return;
+
+    // Закрываем попапы всех остальных маркеров
+    Object.entries(markersRef.current).forEach(([k, m]) => {
+      if (k === key) return;
+      const popup = m.getPopup();
+      if (popup && popup.isOpen()) m.togglePopup();
+    });
+
+    // Плавно перелетаем к пину
+    map.flyTo({
+      center: marker.getLngLat(),
+      zoom: 15,
+      duration: 900,
+    });
+
+    // Открываем попап выбранного маркера (если ещё не открыт)
+    const popup = marker.getPopup();
+    if (popup && !popup.isOpen()) {
+      marker.togglePopup();
+    }
+  }, [selectedPlace]);
 
   const toggleMapPoi = (checked) => {
     setShowDefaultMapIcons(checked);
@@ -221,22 +261,78 @@ export default function App() {
     });
   };
 
+  // Клик по карточке в ленте: переключаемся на карту и запоминаем место
+  const handlePlaceSelect = (place) => {
+    setView('map');
+    // Создаём новый объект, чтобы эффект срабатывал даже при повторном клике на ту же карточку
+    setSelectedPlace({ ...place });
+  };
+
+  // Места, которые показываем в ленте (скрытые visible: false не выводим)
+  const visiblePlaces = places.filter((p) => p.visible !== false);
+
   return (
     <div className="app-container">
       <header className="header">
         <h1>Обнинск (MVP)</h1>
-        <div className="controls">
-          <label>
-            <input
-              type="checkbox"
-              checked={showDefaultMapIcons}
-              onChange={(e) => toggleMapPoi(e.target.checked)}
-            />
-            Значки магазинов/кафе на подложке
-          </label>
+
+        <div className="view-switcher">
+          <button
+            type="button"
+            className={view === 'map' ? 'active' : ''}
+            onClick={() => setView('map')}
+          >
+            Карта
+          </button>
+          <button
+            type="button"
+            className={view === 'feed' ? 'active' : ''}
+            onClick={() => setView('feed')}
+          >
+            Лента
+          </button>
         </div>
+
+        {view === 'map' && (
+          <div className="controls">
+            <label>
+              <input
+                type="checkbox"
+                checked={showDefaultMapIcons}
+                onChange={(e) => toggleMapPoi(e.target.checked)}
+              />
+              Значки магазинов/кафе на подложке
+            </label>
+          </div>
+        )}
       </header>
+
       <div ref={mapContainer} className="map-container" />
+
+      {view === 'feed' && (
+        <div className="feed">
+          {visiblePlaces.length === 0 ? (
+            <p className="feed-empty">Пока нет мест для показа</p>
+          ) : (
+            visiblePlaces.map((place) => (
+              <article
+                key={place.id ?? place.title}
+                className="place-card"
+                onClick={() => handlePlaceSelect(place)}
+              >
+                <h3>
+                  <span
+                    className="place-card__dot"
+                    style={{ background: place.color || '#5B4DFF' }}
+                  />
+                  {place.title}
+                </h3>
+                <p>{place.description}</p>
+              </article>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }
