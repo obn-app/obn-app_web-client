@@ -1,30 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import fallbackPlacesData from './places.json';
+import eventsData from './events.json';
 import obninskBorder from './obninsk_border.json';
+import EventsView from './components/EventsView';
+import CalendarView from './components/CalendarView';
+import { useFavorites } from './hooks/useFavorites';
+import { formatDateRu } from './utils/dates';
 import './App.css';
 
-// Берем движок MapLibre из глобального объекта window (подключен в index.html)
 const maplibregl = window.maplibregl;
-
-// При проксировании через Vite оставляем пустую строку, чтобы запрос шёл на /api/places того же домена
 const API_URL = import.meta.env.VITE_API_URL || '';
 
-// 1. Центр Обнинска: [Долгота (Lng), Широта (Lat)]
 const OBNINSK_CENTER = [36.6010, 55.1040];
 
-// 2. Точный прямоугольник самой границы города (для автозума при старте)
 const CITY_FIT_BOUNDS = [
-  [36.5371, 55.0518], // Юго-западная крайняя точка контура
-  [36.6652, 55.1566]  // Северо-восточная крайняя точка контура
+  [36.5371, 55.0518],
+  [36.6652, 55.1566]
 ];
 
-// 3. Свободные рамки фиксации камеры (с запасом по ширине под экран ноутбука 16:9)
 const OBNINSK_MAX_BOUNDS = [
-  [36.3200, 55.0100], // Юго-западный упор камеры [Lng, Lat]
-  [36.8800, 55.1950]  // Северо-восточный упор камеры [Lng, Lat]
+  [36.3200, 55.0100],
+  [36.8800, 55.1950]
 ];
 
-// 4. Внешний прямоугольник для затеняющей маски вокруг города
 const OUTER_BOX = [
   [35.0, 56.0],
   [38.0, 56.0],
@@ -33,16 +31,26 @@ const OUTER_BOX = [
   [35.0, 56.0]
 ];
 
+const VIEWS = [
+  { id: 'map', label: 'Карта' },
+  { id: 'feed', label: 'Лента' },
+  { id: 'events', label: 'Афиша' },
+  { id: 'calendar', label: 'Календарь' },
+];
+
 export default function App() {
   const mapContainer = useRef(null);
   const mapRef = useRef(null);
-  // Теперь это объект { key: marker }, чтобы находить маркер по id места
   const markersRef = useRef({});
+  const eventPopupRef = useRef(null);
 
   const [showDefaultMapIcons, setShowDefaultMapIcons] = useState(false);
-  const [view, setView] = useState('map');          // 'map' | 'feed' — текущий режим
-  const [places, setPlaces] = useState([]);         // список мест для ленты
-  const [selectedPlace, setSelectedPlace] = useState(null); // место, выбранное из ленты
+  const [view, setView] = useState('map');
+  const [places, setPlaces] = useState([]);
+  const [selectedPlace, setSelectedPlace] = useState(null);
+  const [feedOnlyFav, setFeedOnlyFav] = useState(false);
+
+  const { toggleFavorite, isFavorite } = useFavorites();
 
   useEffect(() => {
     if (!mapContainer.current || !maplibregl) return;
@@ -88,7 +96,6 @@ export default function App() {
           )
           .addTo(map);
 
-        // Ключ должен совпадать с key карточки в ленте
         const key = place.id ?? place.title;
         markersRef.current[key] = marker;
       });
@@ -102,7 +109,7 @@ export default function App() {
         duration: 0
       });
 
-      // 1. Скрываем чужие значки (POI) и перекрашиваем дома
+      // Кастомизация подложки: POI, здания и серые пунктирные админграницы
       const layers = map.getStyle().layers || [];
       layers.forEach((layer) => {
         if (layer.id.includes('poi')) {
@@ -117,9 +124,12 @@ export default function App() {
             map.setPaintProperty(layer.id, 'fill-color', '#dcdde1');
           } catch (e) {}
         }
+        // Убираем серый пунктир старых административных границ из подложки
+        if (layer.id.includes('boundary') || layer.id.includes('admin')) {
+          map.setLayoutProperty(layer.id, 'visibility', 'none');
+        }
       });
 
-      // 2. GeoJSON-источник для маски (внешний мир минус контур из obninsk_border.json)
       map.addSource('obninsk-mask-source', {
         type: 'geojson',
         data: {
@@ -131,7 +141,6 @@ export default function App() {
         }
       });
 
-      // 3. GeoJSON-источник для самого контура и территории Обнинска
       map.addSource('obninsk-city-source', {
         type: 'geojson',
         data: {
@@ -143,7 +152,6 @@ export default function App() {
         }
       });
 
-      // Слой А: Полупрозрачная темная маска снаружи города
       map.addLayer({
         id: 'obninsk-mask-layer',
         type: 'fill',
@@ -154,7 +162,6 @@ export default function App() {
         }
       });
 
-      // Слой Б: Легкая заливка внутри территории Обнинска
       map.addLayer({
         id: 'obninsk-city-fill',
         type: 'fill',
@@ -165,7 +172,6 @@ export default function App() {
         }
       });
 
-      // Слой В: Внешний мягкий ореол границы
       map.addLayer({
         id: 'obninsk-border-glow',
         type: 'line',
@@ -178,7 +184,6 @@ export default function App() {
         }
       });
 
-      // Слой Г: Четкая линия административной границы
       map.addLayer({
         id: 'obninsk-border-line',
         type: 'line',
@@ -189,7 +194,6 @@ export default function App() {
         }
       });
 
-      // 4. Загружаем точки с бэкенда (/api/places); при ошибке используем fallbackPlacesData
       try {
         const res = await fetch(`${API_URL}/api/places`, {
           headers: {
@@ -213,12 +217,14 @@ export default function App() {
     return () => {
       Object.values(markersRef.current).forEach((m) => m.remove());
       markersRef.current = {};
+      if (eventPopupRef.current) eventPopupRef.current.remove();
+      eventPopupRef.current = null;
       map.remove();
       mapRef.current = null;
     };
   }, []);
 
-  // Переход на карту и фокус на месте, выбранном из ленты
+  // Перелёт к месту, выбранному из ленты
   useEffect(() => {
     if (!selectedPlace) return;
     const map = mapRef.current;
@@ -228,25 +234,16 @@ export default function App() {
     const marker = markersRef.current[key];
     if (!marker) return;
 
-    // Закрываем попапы всех остальных маркеров
     Object.entries(markersRef.current).forEach(([k, m]) => {
       if (k === key) return;
       const popup = m.getPopup();
       if (popup && popup.isOpen()) m.togglePopup();
     });
 
-    // Плавно перелетаем к пину
-    map.flyTo({
-      center: marker.getLngLat(),
-      zoom: 15,
-      duration: 900,
-    });
+    map.flyTo({ center: marker.getLngLat(), zoom: 15, duration: 900 });
 
-    // Открываем попап выбранного маркера (если ещё не открыт)
     const popup = marker.getPopup();
-    if (popup && !popup.isOpen()) {
-      marker.togglePopup();
-    }
+    if (popup && !popup.isOpen()) marker.togglePopup();
   }, [selectedPlace]);
 
   const toggleMapPoi = (checked) => {
@@ -261,15 +258,44 @@ export default function App() {
     });
   };
 
-  // Клик по карточке в ленте: переключаемся на карту и запоминаем место
   const handlePlaceSelect = (place) => {
     setView('map');
-    // Создаём новый объект, чтобы эффект срабатывал даже при повторном клике на ту же карточку
     setSelectedPlace({ ...place });
   };
 
-  // Места, которые показываем в ленте (скрытые visible: false не выводим)
-  const visiblePlaces = places.filter((p) => p.visible !== false);
+  // Клик по мероприятию: перелёт к площадке и попап с датой/временем
+  const handleEventSelect = (event) => {
+    setView('map');
+    const map = mapRef.current;
+    if (!map) return;
+
+    const lng = Number(event.location?.lng ?? event.lng);
+    const lat = Number(event.location?.lat ?? event.lat);
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+
+    map.flyTo({ center: [lng, lat], zoom: 15, duration: 900 });
+
+    if (eventPopupRef.current) {
+      eventPopupRef.current.remove();
+      eventPopupRef.current = null;
+    }
+
+    eventPopupRef.current = new maplibregl.Popup({ offset: 25 })
+      .setLngLat([lng, lat])
+      .setHTML(
+        `<div style="font-family: sans-serif; padding: 4px; max-width: 220px;">
+          <h3 style="margin: 0 0 6px 0; font-size: 15px;">${event.title}</h3>
+          <p style="margin: 0; font-size: 13px; color: #555;">
+            ${formatDateRu(event.date)}, ${event.time} · ${event.place}
+          </p>
+        </div>`
+      )
+      .addTo(map);
+  };
+
+  const feedPlaces = places
+    .filter((p) => p.visible !== false)
+    .filter((p) => (feedOnlyFav ? isFavorite(p.id ?? p.title) : true));
 
   return (
     <div className="app-container">
@@ -277,20 +303,16 @@ export default function App() {
         <h1>Обнинск (MVP)</h1>
 
         <div className="view-switcher">
-          <button
-            type="button"
-            className={view === 'map' ? 'active' : ''}
-            onClick={() => setView('map')}
-          >
-            Карта
-          </button>
-          <button
-            type="button"
-            className={view === 'feed' ? 'active' : ''}
-            onClick={() => setView('feed')}
-          >
-            Лента
-          </button>
+          {VIEWS.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              className={view === v.id ? 'active' : ''}
+              onClick={() => setView(v.id)}
+            >
+              {v.label}
+            </button>
+          ))}
         </div>
 
         {view === 'map' && (
@@ -311,27 +333,69 @@ export default function App() {
 
       {view === 'feed' && (
         <div className="feed">
-          {visiblePlaces.length === 0 ? (
-            <p className="feed-empty">Пока нет мест для показа</p>
+          <div className="chip-row">
+            <button
+              type="button"
+              className={`filter-chip ${!feedOnlyFav ? 'active' : ''}`}
+              onClick={() => setFeedOnlyFav(false)}
+            >
+              Все места
+            </button>
+            <button
+              type="button"
+              className={`filter-chip ${feedOnlyFav ? 'active' : ''}`}
+              onClick={() => setFeedOnlyFav(true)}
+            >
+              ★ Избранное
+            </button>
+          </div>
+
+          {feedPlaces.length === 0 ? (
+            <p className="feed-empty">
+              {feedOnlyFav ? 'В избранном пока пусто — нажмите ★ на карточке' : 'Пока нет мест для показа'}
+            </p>
           ) : (
-            visiblePlaces.map((place) => (
+            feedPlaces.map((place) => (
               <article
                 key={place.id ?? place.title}
                 className="place-card"
                 onClick={() => handlePlaceSelect(place)}
               >
-                <h3>
-                  <span
-                    className="place-card__dot"
-                    style={{ background: place.color || '#5B4DFF' }}
-                  />
-                  {place.title}
-                </h3>
+                <div className="place-card__head">
+                  <h3>
+                    <span
+                      className="place-card__dot"
+                      style={{ background: place.color || '#5B4DFF' }}
+                    />
+                    {place.title}
+                  </h3>
+                  <button
+                    type="button"
+                    className={`star-btn ${isFavorite(place.id ?? place.title) ? 'star-btn--active' : ''}`}
+                    onClick={(e) => { e.stopPropagation(); toggleFavorite(place.id ?? place.title); }}
+                    title="В избранное"
+                  >
+                    ★
+                  </button>
+                </div>
                 <p>{place.description}</p>
               </article>
             ))
           )}
         </div>
+      )}
+
+      {view === 'events' && (
+        <EventsView
+          events={eventsData}
+          isFavorite={isFavorite}
+          onToggleFavorite={toggleFavorite}
+          onSelectEvent={handleEventSelect}
+        />
+      )}
+
+      {view === 'calendar' && (
+        <CalendarView events={eventsData} onSelectEvent={handleEventSelect} />
       )}
     </div>
   );
