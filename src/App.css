@@ -143,3 +143,233 @@ html, body, #root {
   text-align: center;
   margin-top: 40px;
 }
+
+/* Переключатель теперь с 4 кнопками — разрешаем перенос */
+.view-switcher {
+  flex-wrap: wrap;
+}
+
+/* Ряд фильтров-чипов */
+.chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.filter-chip {
+  border: 1px solid #dcdde5;
+  background: #ffffff;
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #444;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.filter-chip:hover {
+  border-color: #5b4dff;
+  color: #5b4dff;
+}
+
+.filter-chip.active {
+  background: #5b4dff;
+  border-color: #5b4dff;
+  color: #ffffff;
+}
+
+/* Звёздочка избранного */
+.star-btn {
+  border: none;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px;
+  cursor: pointer;
+  color: #c3c7d1;
+  transition: color 0.15s ease, transform 0.1s ease;
+}
+
+.star-btn:hover {
+  transform: scale(1.15);
+}
+
+.star-btn--active {
+  color: #f5b301;
+}
+
+.place-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+/* Карточка мероприятия */
+.event-card {
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 14px 16px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.event-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+}
+
+.event-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.event-card__date {
+  font-size: 12px;
+  font-weight: 600;
+  color: #5b4dff;
+  text-transform: capitalize;
+}
+
+.event-card__title {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1a1a1a;
+  margin-bottom: 4px;
+}
+
+.event-card__meta {
+  font-size: 12px;
+  color: #777;
+  margin-bottom: 6px;
+}
+
+.event-card__description {
+  font-size: 13px;
+  color: #555;
+  line-height: 1.45;
+  margin-bottom: 8px;
+}
+
+.event-card__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tag-chip {
+  font-size: 11px;
+  font-weight: 500;
+  background: rgba(91, 77, 255, 0.1);
+  color: #5b4dff;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+/* Календарь */
+.calendar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.calendar__month {
+  font-size: 15px;
+  font-weight: 600;
+  color: #1a1a1a;
+  text-transform: capitalize;
+}
+
+.calendar__nav {
+  border: 1px solid #dcdde5;
+  background: #ffffff;
+  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  font-size: 16px;
+  cursor: pointer;
+  color: #444;
+}
+
+.calendar__nav:hover {
+  border-color: #5b4dff;
+  color: #5b4dff;
+}
+
+.calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  background: #ffffff;
+  padding: 10px;
+  border-radius: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+.calendar__weekday {
+  font-size: 11px;
+  color: #888;
+  text-align: center;
+  padding: 2px 0 6px;
+}
+
+.calendar__day {
+  position: relative;
+  aspect-ratio: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: #f4f5f9;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #333;
+  cursor: pointer;
+}
+
+.calendar__day:hover {
+  background: #e9eaf3;
+}
+
+.calendar__day--empty {
+  background: transparent;
+  cursor: default;
+}
+
+.calendar__day--today {
+  box-shadow: inset 0 0 0 2px #5b4dff;
+}
+
+.calendar__day--selected {
+  background: #5b4dff;
+  color: #ffffff;
+}
+
+.calendar__dot {
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #5b4dff;
+}
+
+.calendar__day--selected .calendar__dot {
+  background: #ffffff;
+}
+
+.calendar__events {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
