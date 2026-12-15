@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import fallbackPlacesData from './places.json';
 import eventsData from './events.json';
 import obninskBorder from './obninsk_border.json';
@@ -6,10 +6,14 @@ import EventsView from './components/EventsView';
 import CalendarView from './components/CalendarView';
 import { useFavorites } from './hooks/useFavorites';
 import { formatDateRu } from './utils/dates';
+import {
+  getMapObjects,
+  getMapObjectPreview,
+  isAbortError,
+} from './api';
 import './App.css';
 
 const maplibregl = window.maplibregl;
-const API_URL = import.meta.env.VITE_API_URL || '';
 
 const OBNINSK_CENTER = [36.6010, 55.1040];
 
@@ -38,12 +42,73 @@ const VIEWS = [
   { id: 'calendar', label: 'Календарь' },
 ];
 
+const MOVE_DEBOUNCE_MS = 350;
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getPlaceKey(place) {
+  return String(place.id ?? place.title);
+}
+
+function buildPlacePopupHtml(place, { preview = null, isLoading = false } = {}) {
+  const title = escapeHtml(preview?.title || place.title || 'Без названия');
+  const description = escapeHtml(preview?.description || place.description || '');
+  const address = escapeHtml(preview?.address || '');
+  const imageUrl = preview?.imageUrl || place.imageUrl || '';
+  const rating = preview?.rating;
+
+  const imageBlock = imageUrl
+    ? `<img
+        src="${escapeHtml(imageUrl)}"
+        alt="${title}"
+        style="width: 100%; max-height: 110px; object-fit: cover; border-radius: 6px; margin-bottom: 6px; display: block;"
+      />`
+    : '';
+
+  const metaParts = [];
+  if (address) metaParts.push(address);
+  if (rating !== null && rating !== undefined) metaParts.push(`★ ${escapeHtml(rating)}`);
+  const metaBlock = metaParts.length
+    ? `<p style="margin: 0 0 6px 0; font-size: 12px; color: #777;">${metaParts.join(' · ')}</p>`
+    : '';
+
+  const descBlock = description
+    ? `<p style="margin: 0; font-size: 13px; color: #555; line-height: 1.4;">${description}</p>`
+    : '';
+
+  const loadingBlock = isLoading
+    ? `<p style="margin: 6px 0 0 0; font-size: 11px; color: #888;">Загрузка превью...</p>`
+    : '';
+
+  return `
+    <div style="font-family: sans-serif; padding: 4px; max-width: 240px;">
+      ${imageBlock}
+      <h3 style="margin: 0 0 4px 0; font-size: 15px; color: #1a1a1a;">${title}</h3>
+      ${metaBlock}
+      ${descBlock}
+      ${loadingBlock}
+    </div>
+  `;
+}
+
 export default function App() {
   const mapContainer = useRef(null);
   const mapRef = useRef(null);
   const markersRef = useRef({});
   const eventPopupRef = useRef(null);
+  const objectsAbortRef = useRef(null);
+  const previewAbortRef = useRef(null);
+  const usingFallbackRef = useRef(false);
 
+  const [isMapLoaded, setIsMapLoaded] = useState(false);
+  const [isLoadingPlaces, setIsLoadingPlaces] = useState(false);
   const [showDefaultMapIcons, setShowDefaultMapIcons] = useState(false);
   const [view, setView] = useState('map');
   const [places, setPlaces] = useState([]);
@@ -52,6 +117,49 @@ export default function App() {
 
   const { toggleFavorite, isFavorite } = useFavorites();
 
+  // Закрываем все открытые попапы (опционально оставляя один по ключу)
+  const closeOtherPopups = useCallback((exceptKey = null) => {
+    if (eventPopupRef.current) {
+      eventPopupRef.current.remove();
+      eventPopupRef.current = null;
+    }
+
+    Object.entries(markersRef.current).forEach(([key, marker]) => {
+      if (key === exceptKey) return;
+      const popup = marker.getPopup();
+      if (popup && popup.isOpen()) marker.togglePopup();
+    });
+  }, []);
+
+  // Загрузка превью при открытии попапа маркера
+  const loadPlacePreview = useCallback(async (place, popup) => {
+    if (usingFallbackRef.current || place.id === undefined || place.id === null) {
+      return;
+    }
+
+    previewAbortRef.current?.abort();
+    const controller = new AbortController();
+    previewAbortRef.current = controller;
+
+    popup.setHTML(buildPlacePopupHtml(place, { isLoading: true }));
+
+    try {
+      const preview = await getMapObjectPreview(place.id, {
+        signal: controller.signal,
+      });
+
+      if (controller.signal.aborted || !popup.isOpen()) return;
+      popup.setHTML(buildPlacePopupHtml(place, { preview }));
+    } catch (err) {
+      if (isAbortError(err)) return;
+      console.error(`Не удалось загрузить превью объекта ${place.id}:`, err);
+      if (popup.isOpen()) {
+        popup.setHTML(buildPlacePopupHtml(place));
+      }
+    }
+  }, []);
+
+  // 1. Инициализация карты, слоёв и загрузка объектов по текущим границам
   useEffect(() => {
     if (!mapContainer.current || !maplibregl) return;
 
@@ -71,37 +179,44 @@ export default function App() {
     mapRef.current = map;
     map.addControl(new maplibregl.NavigationControl(), 'top-right');
 
-    const renderMarkers = (placesList) => {
-      Object.values(markersRef.current).forEach((m) => m.remove());
-      markersRef.current = {};
+    let moveDebounceTimer = null;
 
-      if (!Array.isArray(placesList)) return;
+    const loadObjects = async (bounds) => {
+      objectsAbortRef.current?.abort();
+      const controller = new AbortController();
+      objectsAbortRef.current = controller;
 
-      placesList.forEach((place) => {
-        if (!place.visible) return;
+      setIsLoadingPlaces(true);
+      try {
+        const list = await getMapObjects({
+          bounds,
+          filters: { limit: 10 },
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
 
-        const lng = Number(place.lng ?? place.longitude);
-        const lat = Number(place.lat ?? place.latitude);
-        if (Number.isNaN(lng) || Number.isNaN(lat)) return;
-
-        const marker = new maplibregl.Marker({ color: place.color || '#5B4DFF' })
-          .setLngLat([lng, lat])
-          .setPopup(
-            new maplibregl.Popup({ offset: 25 }).setHTML(
-              `<div style="font-family: sans-serif; padding: 4px;">
-                <h3 style="margin: 0 0 6px 0; font-size: 15px;">${place.title || ''}</h3>
-                <p style="margin: 0; font-size: 13px; color: #555;">${place.description || ''}</p>
-              </div>`
-            )
-          )
-          .addTo(map);
-
-        const key = place.id ?? place.title;
-        markersRef.current[key] = marker;
-      });
+        usingFallbackRef.current = false;
+        setPlaces(list);
+      } catch (err) {
+        if (isAbortError(err)) return;
+        console.error('Не удалось загрузить объекты с бэкенда, используем локальный JSON:', err);
+        usingFallbackRef.current = true;
+        setPlaces(fallbackPlacesData);
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingPlaces(false);
+        }
+      }
     };
 
-    map.on('load', async () => {
+    const handleMapMoveEnd = () => {
+      clearTimeout(moveDebounceTimer);
+      moveDebounceTimer = setTimeout(() => {
+        loadObjects(map.getBounds());
+      }, MOVE_DEBOUNCE_MS);
+    };
+
+    map.on('load', () => {
       map.resize();
 
       map.fitBounds(CITY_FIT_BOUNDS, {
@@ -109,7 +224,7 @@ export default function App() {
         duration: 0
       });
 
-      // Кастомизация подложки: POI, здания и серые пунктирные админграницы
+      // Кастомизация подложки: POI, здания и старые пунктирные админграницы
       const layers = map.getStyle().layers || [];
       layers.forEach((layer) => {
         if (layer.id.includes('poi')) {
@@ -124,8 +239,11 @@ export default function App() {
             map.setPaintProperty(layer.id, 'fill-color', '#dcdde1');
           } catch (e) {}
         }
-        // Убираем серый пунктир старых административных границ из подложки
-        if (layer.id.includes('boundary') || layer.id.includes('admin')) {
+        if (
+          layer.id.includes('boundary') ||
+          layer.id.includes('admin') ||
+          layer['source-layer'] === 'boundary'
+        ) {
           map.setLayoutProperty(layer.id, 'visibility', 'none');
         }
       });
@@ -194,57 +312,94 @@ export default function App() {
         }
       });
 
-      try {
-        const res = await fetch(`${API_URL}/api/places`, {
-          headers: {
-            'ngrok-skip-browser-warning': 'true'
-          }
-        });
-        if (!res.ok) {
-          throw new Error(`Ошибка ответа сервера: ${res.status}`);
-        }
-        const placesFromApi = await res.json();
-        const list = Array.isArray(placesFromApi) ? placesFromApi : fallbackPlacesData;
-        setPlaces(list);
-        renderMarkers(list);
-      } catch (err) {
-        console.error('Не удалось загрузить точки с бэкенда, используем локальный JSON:', err);
-        setPlaces(fallbackPlacesData);
-        renderMarkers(fallbackPlacesData);
-      }
+      setIsMapLoaded(true);
+      loadObjects(map.getBounds());
+      map.on('moveend', handleMapMoveEnd);
     });
 
     return () => {
+      clearTimeout(moveDebounceTimer);
+      map.off('moveend', handleMapMoveEnd);
+      objectsAbortRef.current?.abort();
+      previewAbortRef.current?.abort();
       Object.values(markersRef.current).forEach((m) => m.remove());
       markersRef.current = {};
       if (eventPopupRef.current) eventPopupRef.current.remove();
       eventPopupRef.current = null;
       map.remove();
       mapRef.current = null;
+      setIsMapLoaded(false);
     };
   }, []);
 
-  // Перелёт к месту, выбранному из ленты
+  // 2. Точечная синхронизация маркеров на карте при обновлении places
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!isMapLoaded || !map) return;
+
+    const validPlaces = Array.isArray(places)
+      ? places.filter((place) => {
+          if (place.visible === false) return false;
+          const lng = Number(place.lng ?? place.longitude ?? place.lon);
+          const lat = Number(place.lat ?? place.latitude);
+          return Number.isFinite(lng) && Number.isFinite(lat);
+        })
+      : [];
+
+    const nextKeys = new Set(validPlaces.map(getPlaceKey));
+
+    // Удаляем только маркеры, которых нет в новом ответе
+    Object.entries(markersRef.current).forEach(([key, marker]) => {
+      if (!nextKeys.has(key)) {
+        marker.remove();
+        delete markersRef.current[key];
+      }
+    });
+
+    // Добавляем только новые, уже стоящие не пересоздаём
+    validPlaces.forEach((place) => {
+      const key = getPlaceKey(place);
+      if (markersRef.current[key]) return;
+
+      const lng = Number(place.lng ?? place.longitude ?? place.lon);
+      const lat = Number(place.lat ?? place.latitude);
+
+      const popup = new maplibregl.Popup({ offset: 25 }).setHTML(
+        buildPlacePopupHtml(place)
+      );
+
+      popup.on('open', () => {
+        closeOtherPopups(key);
+        loadPlacePreview(place, popup);
+      });
+
+      const marker = new maplibregl.Marker({ color: place.color || '#5B4DFF' })
+        .setLngLat([lng, lat])
+        .setPopup(popup)
+        .addTo(map);
+
+      markersRef.current[key] = marker;
+    });
+  }, [places, isMapLoaded, closeOtherPopups, loadPlacePreview]);
+
+  // 3. Перелёт к месту, выбранному из «Ленты»
   useEffect(() => {
     if (!selectedPlace) return;
     const map = mapRef.current;
     if (!map) return;
 
-    const key = selectedPlace.id ?? selectedPlace.title;
+    const key = getPlaceKey(selectedPlace);
     const marker = markersRef.current[key];
     if (!marker) return;
 
-    Object.entries(markersRef.current).forEach(([k, m]) => {
-      if (k === key) return;
-      const popup = m.getPopup();
-      if (popup && popup.isOpen()) m.togglePopup();
-    });
-
+    closeOtherPopups(key);
     map.flyTo({ center: marker.getLngLat(), zoom: 15, duration: 900 });
 
     const popup = marker.getPopup();
-    if (popup && !popup.isOpen()) marker.togglePopup();
-  }, [selectedPlace]);
+    if (popup && !popup.isOpen()) {
+      marker.togglePopup();
+    }
+  }, [selectedPlace, closeOtherPopups]);
 
   const toggleMapPoi = (checked) => {
     setShowDefaultMapIcons(checked);
@@ -263,7 +418,6 @@ export default function App() {
     setSelectedPlace({ ...place });
   };
 
-  // Клик по мероприятию: перелёт к площадке и попап с датой/временем
   const handleEventSelect = (event) => {
     setView('map');
     const map = mapRef.current;
@@ -273,20 +427,16 @@ export default function App() {
     const lat = Number(event.location?.lat ?? event.lat);
     if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
 
+    closeOtherPopups();
     map.flyTo({ center: [lng, lat], zoom: 15, duration: 900 });
-
-    if (eventPopupRef.current) {
-      eventPopupRef.current.remove();
-      eventPopupRef.current = null;
-    }
 
     eventPopupRef.current = new maplibregl.Popup({ offset: 25 })
       .setLngLat([lng, lat])
       .setHTML(
         `<div style="font-family: sans-serif; padding: 4px; max-width: 220px;">
-          <h3 style="margin: 0 0 6px 0; font-size: 15px;">${event.title}</h3>
+          <h3 style="margin: 0 0 6px 0; font-size: 15px;">${escapeHtml(event.title)}</h3>
           <p style="margin: 0; font-size: 13px; color: #555;">
-            ${formatDateRu(event.date)}, ${event.time} · ${event.place}
+            ${escapeHtml(formatDateRu(event.date))}, ${escapeHtml(event.time)} · ${escapeHtml(event.place)}
           </p>
         </div>`
       )
@@ -350,9 +500,13 @@ export default function App() {
             </button>
           </div>
 
-          {feedPlaces.length === 0 ? (
+          {isLoadingPlaces && feedPlaces.length === 0 ? (
+            <p className="feed-empty">Загружаем места...</p>
+          ) : feedPlaces.length === 0 ? (
             <p className="feed-empty">
-              {feedOnlyFav ? 'В избранном пока пусто — нажмите ★ на карточке' : 'Пока нет мест для показа'}
+              {feedOnlyFav
+                ? 'В избранном пока пусто — нажмите ★ на карточке'
+                : 'Пока нет мест для показа'}
             </p>
           ) : (
             feedPlaces.map((place) => (
@@ -372,7 +526,10 @@ export default function App() {
                   <button
                     type="button"
                     className={`star-btn ${isFavorite(place.id ?? place.title) ? 'star-btn--active' : ''}`}
-                    onClick={(e) => { e.stopPropagation(); toggleFavorite(place.id ?? place.title); }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleFavorite(place.id ?? place.title);
+                    }}
                     title="В избранное"
                   >
                     ★
