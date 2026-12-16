@@ -7,6 +7,7 @@ import CalendarView from './components/CalendarView';
 import { useFavorites } from './hooks/useFavorites';
 import { formatDateRu } from './utils/dates';
 import './App.css';
+import './guide.css';
 
 const maplibregl = window.maplibregl;
 const API_URL = import.meta.env.VITE_API_URL || '';
@@ -33,8 +34,8 @@ const OUTER_BOX = [
 
 const VIEWS = [
   { id: 'map', label: 'Карта' },
-  { id: 'feed', label: 'Лента' },
-  { id: 'events', label: 'Афиша' },
+  { id: 'feed', label: 'Места' },
+  { id: 'events', label: 'Лента' },
   { id: 'calendar', label: 'Календарь' },
 ];
 
@@ -44,12 +45,18 @@ export default function App() {
   const markersRef = useRef({});
   const eventPopupRef = useRef(null);
 
-  const [showDefaultMapIcons, setShowDefaultMapIcons] = useState(false);
-  const [view, setView] = useState('map');
-  const [places, setPlaces] = useState([]);
+  const [showNames, setShowNames] = useState(false);
+  const [view, setView] = useState('events');
+  const [places, setPlaces] = useState(fallbackPlacesData);
   const [selectedPlace, setSelectedPlace] = useState(null);
   const [feedOnlyFav, setFeedOnlyFav] = useState(false);
 
+  const [mapGroup, setMapGroup] = useState('Все');
+  const [detail, setDetail] = useState(null);
+  const interests = { 'Спорт': ['спорт','sport'], 'Хобби': ['игры','мастер-класс','hobby'], 'С детьми': ['дети','family'], 'Культура': ['история','музыка','театр','museum','science','выставка'] };
+  const mapItems = [...places.filter(p => p.visible !== false), ...eventsData];
+  const visiblePlaces = mapItems.filter(p => mapGroup === 'Все' || [p.category, ...(p.tags || [])].some(tag => interests[mapGroup]?.includes(tag)));
+  const currentPlace = detail || visiblePlaces[0];
   const { toggleFavorite, isFavorite } = useFavorites();
 
   useEffect(() => {
@@ -78,13 +85,13 @@ export default function App() {
       if (!Array.isArray(placesList)) return;
 
       placesList.forEach((place) => {
-        if (!place.visible) return;
+        if (place.visible === false) return;
 
         const lng = Number(place.lng ?? place.longitude);
         const lat = Number(place.lat ?? place.latitude);
         if (Number.isNaN(lng) || Number.isNaN(lat)) return;
 
-        const marker = new maplibregl.Marker({ color: place.color || '#5B4DFF' })
+        const marker = new maplibregl.Marker({ color: place.color || '#0067AC' })
           .setLngLat([lng, lat])
           .setPopup(
             new maplibregl.Popup({ offset: 25 }).setHTML(
@@ -96,6 +103,11 @@ export default function App() {
           )
           .addTo(map);
 
+        const name = document.createElement('span');
+        name.className = 'marker-name';
+        name.textContent = place.title;
+        marker.getElement().append(name);
+        marker.getElement().addEventListener('click', () => setDetail(place));
         const key = place.id ?? place.title;
         markersRef.current[key] = marker;
       });
@@ -116,7 +128,7 @@ export default function App() {
           map.setLayoutProperty(
             layer.id,
             'visibility',
-            showDefaultMapIcons ? 'visible' : 'none'
+            'none'
           );
         }
         if (layer.id.includes('building')) {
@@ -167,7 +179,7 @@ export default function App() {
         type: 'fill',
         source: 'obninsk-city-source',
         paint: {
-          'fill-color': '#5B4DFF',
+          'fill-color': '#0067AC',
           'fill-opacity': 0.05
         }
       });
@@ -177,7 +189,7 @@ export default function App() {
         type: 'line',
         source: 'obninsk-city-source',
         paint: {
-          'line-color': '#5B4DFF',
+          'line-color': '#0067AC',
           'line-width': 8,
           'line-opacity': 0.2,
           'line-blur': 4
@@ -189,7 +201,7 @@ export default function App() {
         type: 'line',
         source: 'obninsk-city-source',
         paint: {
-          'line-color': '#6C5CE7',
+          'line-color': '#68B1E3',
           'line-width': 2.0
         }
       });
@@ -224,6 +236,14 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (view === 'map') mapRef.current?.resize();
+    for (const place of places) {
+      const marker = markersRef.current[place.id ?? place.title];
+      if (marker) marker.getElement().hidden = mapGroup !== 'Все' && !interests[mapGroup]?.includes(place.category);
+    }
+  }, [view, mapGroup, places]);
+
   // Перелёт к месту, выбранному из ленты
   useEffect(() => {
     if (!selectedPlace) return;
@@ -246,25 +266,17 @@ export default function App() {
     if (popup && !popup.isOpen()) marker.togglePopup();
   }, [selectedPlace]);
 
-  const toggleMapPoi = (checked) => {
-    setShowDefaultMapIcons(checked);
-    const map = mapRef.current;
-    if (!map) return;
-
-    (map.getStyle().layers || []).forEach((layer) => {
-      if (layer.id.includes('poi')) {
-        map.setLayoutProperty(layer.id, 'visibility', checked ? 'visible' : 'none');
-      }
-    });
-  };
-
   const handlePlaceSelect = (place) => {
+    setDetail(place);
+    setMapGroup('Все');
     setView('map');
     setSelectedPlace({ ...place });
   };
 
   // Клик по мероприятию: перелёт к площадке и попап с датой/временем
   const handleEventSelect = (event) => {
+    setDetail(event);
+    setMapGroup('Все');
     setView('map');
     const map = mapRef.current;
     if (!map) return;
@@ -299,37 +311,30 @@ export default function App() {
 
   return (
     <div className="app-container">
-      <header className="header">
-        <h1>Обнинск (MVP)</h1>
-
-        <div className="view-switcher">
-          {VIEWS.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              className={view === v.id ? 'active' : ''}
-              onClick={() => setView(v.id)}
-            >
-              {v.label}
-            </button>
-          ))}
-        </div>
-
-        {view === 'map' && (
-          <div className="controls">
-            <label>
-              <input
-                type="checkbox"
-                checked={showDefaultMapIcons}
-                onChange={(e) => toggleMapPoi(e.target.checked)}
-              />
-              Значки магазинов/кафе на подложке
-            </label>
-          </div>
-        )}
+      <header className="guide-header">
+        <button className="brand" onClick={() => setView('events')}>Обнинск ближе</button>
+        <nav aria-label="Разделы">{['events','map'].map(id => <button key={id} aria-pressed={view === id} onClick={() => setView(id)}>{VIEWS.find(v => v.id === id).label}</button>)}</nav><button className="calendar-link" aria-pressed={view === 'calendar'} onClick={() => setView('calendar')}>Календарь</button>
       </header>
-
-      <div ref={mapContainer} className="map-container" />
+      <main>
+        <h1>{{ events: 'Куда сходить в Обнинске', map: 'Места на карте Обнинска', feed: 'Места Обнинска', calendar: 'Календарь событий' }[view]}</h1>
+        <p className="intro">{view === 'map' ? 'Найди место для занятия или посмотри, где проходит событие.' : 'Планы на вечер, выходные и свободный час.'}</p>
+        <section hidden={view !== 'map'}>
+          <div className="chip-row">{['Все', ...Object.keys(interests)].map(group =>
+            <button key={group} aria-pressed={mapGroup === group} onClick={() => {setMapGroup(group); setDetail(null);}}>{group}</button>)}</div>
+          <div className="map-layout"><div className={showNames ? "map-container show-names" : "map-container"} ref={mapContainer}/>
+            <div className="map-column"><aside className="map-detail"><strong className="place-label">{currentPlace?.tags?.[0] || 'Место'}</strong><h2>{currentPlace?.title || 'Пока нет мест'}</h2>
+            <p>{currentPlace?.description}</p>{currentPlace?.place && <p>{currentPlace.place} · {formatDateRu(currentPlace.date)} · {currentPlace.time}</p>}
+            {currentPlace && <button onClick={() => toggleFavorite(currentPlace.id)}>{isFavorite(currentPlace.id) ? 'В избранном' : 'В избранное'}</button>}
+            {visiblePlaces.length > 1 && <label className="point-picker">Места и события
+              <select value={visiblePlaces.some(p => p.id === currentPlace?.id) ? String(currentPlace.id) : ''} onChange={e => {
+                const point = visiblePlaces.find(p => String(p.id) === e.target.value);
+                if (point?.date) handleEventSelect(point);
+                else if (point) {setDetail(point); setSelectedPlace({...point});}
+              }}><option disabled value="">Выбрать точку</option>{visiblePlaces.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select>
+            </label>}
+            <label><input type="checkbox" checked={showNames} onChange={e => setShowNames(e.target.checked)}/> Показывать названия мест</label></aside><section className="city-card"><h2>Город умных людей</h2><p>Наука, спорт и творчество<br/> в нескольких точках на карте</p><img className="city-atom" src="/atom.png" alt="" /></section></div>
+          </div>
+        </section>
 
       {view === 'feed' && (
         <div className="feed">
@@ -365,7 +370,7 @@ export default function App() {
                   <h3>
                     <span
                       className="place-card__dot"
-                      style={{ background: place.color || '#5B4DFF' }}
+                      style={{ background: place.color || '#0067AC' }}
                     />
                     {place.title}
                   </h3>
@@ -388,6 +393,10 @@ export default function App() {
       {view === 'events' && (
         <EventsView
           events={eventsData}
+          places={places.filter(p => p.visible !== false)}
+          onPlace={handlePlaceSelect}
+          onCalendar={() => setView('calendar')}
+          onPark={() => handlePlaceSelect(places.find(p => /белкин/i.test(p.title)) || fallbackPlacesData[1])}
           isFavorite={isFavorite}
           onToggleFavorite={toggleFavorite}
           onSelectEvent={handleEventSelect}
@@ -397,6 +406,7 @@ export default function App() {
       {view === 'calendar' && (
         <CalendarView events={eventsData} onSelectEvent={handleEventSelect} />
       )}
+      </main><footer><b>Обнинск ближе</b><span>Независимый городской гид</span></footer>
     </div>
   );
 }
