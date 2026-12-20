@@ -8,7 +8,7 @@
   --accent-blue-hover: #005791;
   --marker-active: #63aee0;
   --border-ink: #22201e;
-  --radius-card: 20px;
+  --radius-card: 18px;
   --radius-pill: 999px;
 }
 
@@ -34,7 +34,6 @@ button {
   color: inherit;
 }
 
-/* Основная оболочка страницы */
 .page-shell {
   width: 100%;
   max-width: 1320px;
@@ -59,7 +58,7 @@ button {
   color: var(--bg-white);
   border: 1px solid var(--border-ink);
   border-radius: var(--radius-pill);
-  padding: 9px 16px;
+  padding: 9px 18px;
   font-size: 13px;
   font-weight: 700;
   letter-spacing: 0.03em;
@@ -75,7 +74,7 @@ button {
 .nav-center {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .nav-pill {
@@ -83,7 +82,7 @@ button {
   color: var(--ink-primary);
   border: 1px solid var(--border-ink);
   border-radius: var(--radius-pill);
-  padding: 9px 16px;
+  padding: 9px 20px;
   min-height: 40px;
   font-size: 14px;
   font-weight: 600;
@@ -96,24 +95,25 @@ button {
   background: #ece7de;
 }
 
-.nav-pill--active {
-  background: var(--ink-primary);
+.nav-calendar {
+  background: var(--accent-blue);
   color: var(--bg-white);
 }
 
-.nav-pill--active:hover {
-  background: var(--ink-primary);
+.nav-calendar:hover {
+  background: var(--accent-blue-hover);
 }
 
-.nav-calendar {
-  font-size: 13px;
-  padding: 8px 14px;
+.nav-pill--active,
+.nav-pill--active:hover {
+  background: var(--ink-primary);
+  color: var(--bg-white);
 }
 
 .top-divider {
   border: none;
   border-top: 1px solid var(--border-ink);
-  margin: 14px 0 20px;
+  margin: 14px 0 22px;
 }
 
 .main-content {
@@ -126,19 +126,19 @@ button {
 
 /* ================= ЗАГОЛОВКИ ================= */
 .page-hero {
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 
 .page-title {
-  font-size: clamp(28px, 6vw, 52px);
+  font-size: clamp(28px, 5.5vw, 54px);
   font-weight: 800;
-  line-height: 1.08;
+  line-height: 1.06;
   letter-spacing: -0.025em;
   margin-bottom: 8px;
 }
 
 .page-subtitle {
-  font-size: clamp(15px, 2.2vw, 19px);
+  font-size: clamp(15px, 2vw, 18px);
   color: var(--ink-secondary);
   line-height: 1.4;
 }
@@ -155,7 +155,7 @@ button {
 .chips-scroll {
   display: flex;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   overflow-x: auto;
   padding-bottom: 4px;
   -webkit-overflow-scrolling: touch;
@@ -168,8 +168,8 @@ button {
 
 .pill-chip {
   flex: 0 0 auto;
-  min-height: 38px;
-  padding: 8px 16px;
+  min-height: 36px;
+  padding: 7px 16px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-ink);
   background: var(--bg-white);
@@ -178,29 +178,23 @@ button {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 
 .pill-chip:hover {
   background: #ece7de;
 }
 
-.pill-chip--blue {
+.pill-chip--blue,
+.pill-chip--blue:hover {
   background: var(--accent-blue);
   color: var(--bg-white);
 }
 
-.pill-chip--blue:hover {
-  background: var(--accent-blue-hover);
-}
-
-.pill-chip--dark {
-  background: var(--ink-primary);
-  color: var(--bg-white);
-}
-
+.pill-chip--dark,
 .pill-chip--dark:hover {
   background: var(--ink-primary);
+  color: var(--bg-white);
 }
 
 .pill-chip__count {
@@ -208,6 +202,386 @@ button {
   margin-left: 6px;
   font-size: 12px;
   opacity: 0.68;
+}
+
+/* ================= ЭКРАН «ЛЕНТА»: HERO + ФОТО ================= */
+.hero-split {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  margin: 18px 0 30px;
+}
+
+.hero-feature-card {
+  background: #262422;
+  color: var(--bg-white);
+  border-radius: var(--radius-card);
+  padding: 26px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 260px;
+}
+
+.hero-feature-card__body {
+  max-width: 440px;
+}
+
+.hero-badge {
+  display: inline-block;
+  background: var(--accent-blue);
+  color: var(--bg-white);
+  border-radius: var(--radius-pill);
+  padding: 5px 12px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  margin-bottom: 18px;
+}
+
+.hero-feature-card h2 {
+  font-size: clamp(32px, 4.8vw, 48px);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  margin-bottom: 14px;
+}
+
+.hero-feature-card p {
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.78);
+  margin-bottom: 22px;
+  line-height: 1.45;
+}
+
+.hero-cta-btn {
+  background: var(--accent-blue);
+  color: var(--bg-white);
+  border: none;
+  border-radius: var(--radius-pill);
+  padding: 11px 22px;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.hero-cta-btn:hover {
+  background: var(--accent-blue-hover);
+}
+
+.hero-photo-card {
+  position: relative;
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  min-height: 220px;
+  cursor: pointer;
+  background: linear-gradient(135deg, #f8a45c 0%, #f2c57c 45%, #73a6c8 100%);
+}
+
+.hero-photo-card__img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  transition: transform 0.35s ease;
+}
+
+.hero-photo-card:hover .hero-photo-card__img {
+  transform: scale(1.02);
+}
+
+.hero-photo-card__fallback {
+  width: 100%;
+  height: 100%;
+  min-height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  text-align: center;
+  color: #22201e;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ================= КАРТОЧКИ «АФИША» ================= */
+.section-heading {
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-bottom: 16px;
+}
+
+.afisha-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+}
+
+.afisha-card {
+  background: var(--bg-white);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-ink);
+  border-radius: var(--radius-card);
+  padding: 18px 20px 16px;
+  min-height: 225px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.afisha-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 18px rgba(34, 32, 30, 0.08);
+}
+
+.afisha-card--blue {
+  background: var(--accent-blue);
+  color: var(--bg-white);
+}
+
+.afisha-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.afisha-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-ink);
+  background: var(--bg-white);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.afisha-card__date {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.afisha-card--blue .afisha-card__date {
+  color: var(--bg-white);
+}
+
+.afisha-card__title {
+  font-size: clamp(20px, 2.2vw, 24px);
+  font-weight: 800;
+  line-height: 1.18;
+  letter-spacing: -0.02em;
+}
+
+.afisha-card__bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.afisha-card__meta {
+  font-size: 14px;
+  color: var(--ink-secondary);
+  line-height: 1.35;
+}
+
+.afisha-card--blue .afisha-card__meta {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.afisha-card__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.afisha-star-btn {
+  border: none;
+  background: transparent;
+  font-size: 19px;
+  line-height: 1;
+  padding: 4px 4px 4px 0;
+  color: var(--ink-primary);
+  opacity: 0.72;
+  cursor: pointer;
+  transition: transform 0.1s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.afisha-star-btn:hover {
+  transform: scale(1.15);
+  opacity: 1;
+}
+
+.afisha-star-btn--active {
+  color: #e6a100;
+  opacity: 1;
+}
+
+.afisha-card--blue .afisha-star-btn {
+  color: var(--bg-white);
+  opacity: 0.85;
+}
+
+.afisha-card--blue .afisha-star-btn--active {
+  color: #ffd54f;
+  opacity: 1;
+}
+
+.afisha-card__arrow {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.empty-state {
+  padding: 40px 16px;
+  text-align: center;
+  color: var(--ink-secondary);
+  font-size: 15px;
+}
+
+/* ================= ЭКРАН «КАЛЕНДАРЬ СОБЫТИЙ» ================= */
+.calendar-screen {
+  margin-top: 10px;
+}
+
+.calendar-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.calendar-arrow-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  border: 1px solid var(--border-ink);
+  background: var(--accent-blue);
+  color: var(--bg-white);
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, transform 0.1s ease;
+}
+
+.calendar-arrow-btn:hover {
+  background: var(--accent-blue-hover);
+}
+
+.calendar-arrow-btn:active {
+  transform: scale(0.96);
+}
+
+.calendar-month-title {
+  font-size: clamp(16px, 2.2vw, 19px);
+  font-weight: 800;
+  color: var(--ink-primary);
+  text-align: center;
+}
+
+.calendar-card {
+  background: var(--bg-white);
+  border: 1px solid var(--border-ink);
+  border-radius: 14px;
+  padding: 14px 12px 16px;
+}
+
+.calendar-weekdays,
+.calendar-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.calendar-weekdays {
+  margin-bottom: 10px;
+}
+
+.calendar-weekday {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-secondary);
+  padding: 4px 0;
+}
+
+.calendar-cell {
+  position: relative;
+  min-height: 44px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: #f4f1eb;
+  color: var(--ink-primary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.calendar-cell:hover:not(.calendar-cell--empty):not(.calendar-cell--selected) {
+  background: #eae4da;
+}
+
+.calendar-cell--empty {
+  background: transparent;
+  cursor: default;
+}
+
+.calendar-cell--today {
+  border-color: var(--accent-blue);
+}
+
+.calendar-cell--selected {
+  background: var(--accent-blue);
+  color: var(--bg-white);
+  border-color: var(--border-ink);
+}
+
+.calendar-cell__num {
+  line-height: 1;
+}
+
+.calendar-cell__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-blue);
+}
+
+.calendar-cell--selected .calendar-cell__dot {
+  background: var(--bg-white);
+}
+
+.calendar-day-results {
+  margin-top: 28px;
+}
+
+.calendar-empty-text {
+  text-align: center;
+  color: var(--ink-secondary);
+  font-size: 15px;
+  padding: 28px 12px 18px;
 }
 
 /* ================= ЭКРАН «КАРТА» ================= */
@@ -298,24 +672,18 @@ button {
   align-items: center;
   justify-content: center;
   box-shadow: 0 2px 8px rgba(34, 32, 30, 0.12);
-  transition: transform 0.1s ease, background-color 0.15s ease;
 }
 
 .zoom-circle-btn:hover {
   background: #f3efe8;
 }
 
-.zoom-circle-btn:active {
-  transform: scale(0.95);
-}
-
-/* Обёртка маркера: НЕ задаём position, transform и transition — ими управляет MapLibre */
+/* Неплавающие маркеры на карте */
 .map-marker-anchor {
   padding-bottom: 7px;
   cursor: pointer;
 }
 
-/* Внутренняя пилюля-маркер с хвостиком-указателем */
 .map-pill-marker {
   position: relative;
   display: inline-flex;
@@ -366,7 +734,7 @@ button {
   transform: scale(1.06);
 }
 
-/* ================= КАРТОЧКА ВЫБРАННОГО МЕСТА ================= */
+/* ================= САЙДБАР КАРТЫ ================= */
 .map-sidebar {
   display: flex;
   flex-direction: column;
@@ -425,11 +793,6 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: color 0.15s ease, transform 0.1s ease;
-}
-
-.fav-icon-btn:hover {
-  transform: scale(1.1);
 }
 
 .fav-icon-btn--active {
@@ -470,7 +833,6 @@ button {
   font-size: 14px;
   font-weight: 700;
   cursor: pointer;
-  transition: opacity 0.15s ease, background-color 0.15s ease;
 }
 
 .action-btn--dark {
@@ -478,17 +840,9 @@ button {
   color: var(--bg-white);
 }
 
-.action-btn--dark:hover {
-  opacity: 0.9;
-}
-
 .action-btn--outline {
   background: var(--bg-white);
   color: var(--ink-primary);
-}
-
-.action-btn--outline:hover {
-  background: #ece7de;
 }
 
 .detail-card__footnote,
@@ -498,7 +852,6 @@ button {
   line-height: 1.45;
 }
 
-/* Синяя промо-карточка — показываем только на десктопе, как в макете */
 .promo-blue-card {
   display: none;
   position: relative;
@@ -539,325 +892,9 @@ button {
   color: rgba(255, 255, 255, 0.9);
 }
 
-/* ================= ЭКРАН «ЛЕНТА» ================= */
-.hero-feature-card {
-  position: relative;
-  overflow: hidden;
-  background: var(--ink-primary);
-  color: var(--bg-white);
-  border-radius: var(--radius-card);
-  padding: 24px;
-  margin: 14px 0 26px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  --atom-core: var(--ink-primary);
-}
-
-.hero-feature-card__body {
-  position: relative;
-  z-index: 2;
-  max-width: 460px;
-}
-
-.hero-badge {
-  display: inline-block;
-  background: var(--accent-blue);
-  color: var(--bg-white);
-  border-radius: var(--radius-pill);
-  padding: 5px 12px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  margin-bottom: 14px;
-}
-
-.hero-feature-card h2 {
-  font-size: clamp(28px, 5vw, 44px);
-  font-weight: 800;
-  line-height: 1.06;
-  margin-bottom: 10px;
-}
-
-.hero-feature-card p {
-  font-size: 15px;
-  color: rgba(255, 255, 255, 0.78);
-  margin-bottom: 18px;
-}
-
-.hero-cta-btn {
-  background: var(--accent-blue);
-  color: var(--bg-white);
-  border: none;
-  border-radius: var(--radius-pill);
-  padding: 11px 22px;
-  font-size: 14px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.hero-cta-btn:hover {
-  background: var(--accent-blue-hover);
-}
-
-.hero-feature-card__atom {
-  width: 130px;
-  height: 130px;
-  flex-shrink: 0;
-  color: rgba(255, 255, 255, 0.88);
-}
-
-.section-heading {
-  font-size: clamp(22px, 3vw, 28px);
-  font-weight: 800;
-  margin-bottom: 14px;
-}
-
-.feed-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 14px;
-}
-
-.feed-card {
-  background: var(--bg-card);
-  color: var(--ink-primary);
-  border: 1px solid var(--border-ink);
-  border-radius: var(--radius-card);
-  padding: 18px 20px;
-  min-height: 200px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 14px;
-  cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
-}
-
-.feed-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 18px rgba(34, 32, 30, 0.08);
-}
-
-.feed-card--blue {
-  background: var(--accent-blue);
-  color: var(--bg-white);
-}
-
-.feed-card--blue .feed-card__meta,
-.feed-card--blue .feed-card__desc {
-  color: rgba(255, 255, 255, 0.86);
-}
-
-.feed-card--blue .fav-icon-btn {
-  color: rgba(255, 255, 255, 0.55);
-}
-
-.feed-card--blue .fav-icon-btn--active {
-  color: #ffd54f;
-}
-
-.feed-card__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.feed-card__title {
-  font-size: 24px;
-  font-weight: 800;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
-}
-
-.feed-card__footer {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.feed-card__meta {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink-secondary);
-  margin-bottom: 4px;
-}
-
-.feed-card__desc {
-  font-size: 14px;
-  color: var(--ink-secondary);
-  line-height: 1.4;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.feed-card__arrow {
-  font-size: 22px;
-  line-height: 1;
-  flex-shrink: 0;
-}
-
-.empty-state {
-  padding: 36px 16px;
-  text-align: center;
-  color: var(--ink-secondary);
-  font-size: 15px;
-}
-
-/* ================= КАЛЕНДАРЬ ================= */
-.calendar-wrapper .feed {
-  position: static;
-  background: transparent;
-  padding: 0;
-  overflow: visible;
-}
-
-.calendar__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 14px;
-}
-
-.calendar__month {
-  font-size: 18px;
-  font-weight: 700;
-  text-transform: capitalize;
-}
-
-.calendar__nav {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 1px solid var(--border-ink);
-  background: var(--bg-white);
-  font-size: 18px;
-  cursor: pointer;
-}
-
-.calendar__grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 6px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-ink);
-  border-radius: var(--radius-card);
-  padding: 14px;
-}
-
-.calendar__weekday {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--ink-secondary);
-  text-align: center;
-  padding-bottom: 6px;
-}
-
-.calendar__day {
-  position: relative;
-  aspect-ratio: 1;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  background: #efeae1;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.calendar__day--empty {
-  background: transparent;
-  cursor: default;
-}
-
-.calendar__day--today {
-  border-color: var(--accent-blue);
-}
-
-.calendar__day--selected {
-  background: var(--accent-blue);
-  color: var(--bg-white);
-}
-
-.calendar__dot {
-  position: absolute;
-  bottom: 5px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent-blue);
-}
-
-.calendar__day--selected .calendar__dot {
-  background: var(--bg-white);
-}
-
-.calendar__events {
-  margin-top: 16px;
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 12px;
-}
-
-.event-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border-ink);
-  border-radius: var(--radius-card);
-  padding: 16px 18px;
-  cursor: pointer;
-}
-
-.event-card__head {
-  display: flex;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-
-.event-card__date {
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--accent-blue);
-}
-
-.event-card__title {
-  font-size: 18px;
-  font-weight: 800;
-  margin-bottom: 4px;
-}
-
-.event-card__meta,
-.event-card__description {
-  font-size: 14px;
-  color: var(--ink-secondary);
-  margin-bottom: 6px;
-}
-
-.event-card__tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.tag-chip {
-  font-size: 12px;
-  font-weight: 600;
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-ink);
-  background: var(--bg-white);
-}
-
 /* ================= ФУТЕР ================= */
 .site-footer {
-  margin-top: 32px;
+  margin-top: 36px;
   padding-top: 14px;
   display: flex;
   align-items: center;
@@ -892,23 +929,35 @@ button {
     overflow-x: visible;
   }
 
-  .map-frame {
-    height: 480px;
+  .hero-split {
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
   }
 
   .hero-feature-card {
-    padding: 32px 36px;
+    padding: 32px 34px;
+    min-height: 310px;
   }
 
-  .hero-feature-card__atom {
-    width: 175px;
-    height: 175px;
-  }
-
-  .feed-grid,
-  .calendar__events {
+  .afisha-grid {
     grid-template-columns: repeat(2, 1fr);
-    gap: 16px;
+  }
+
+  .calendar-card {
+    padding: 18px 20px 20px;
+  }
+
+  .calendar-weekdays,
+  .calendar-days-grid {
+    gap: 8px;
+  }
+
+  .calendar-cell {
+    min-height: 48px;
+  }
+
+  .map-frame {
+    height: 480px;
   }
 }
 
@@ -918,6 +967,21 @@ button {
 @media (min-width: 1024px) {
   .page-shell {
     padding: 24px 40px 36px;
+  }
+
+  .hero-split {
+    grid-template-columns: 0.95fr 1.05fr;
+    gap: 20px;
+  }
+
+  .hero-feature-card {
+    padding: 36px 40px;
+    min-height: 335px;
+  }
+
+  .afisha-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
   }
 
   .map-layout {
@@ -932,10 +996,5 @@ button {
 
   .promo-blue-card {
     display: block;
-  }
-
-  .feed-grid {
-    grid-template-columns: repeat(3, 1fr);
-    gap: 18px;
   }
 }

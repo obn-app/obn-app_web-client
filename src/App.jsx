@@ -34,38 +34,37 @@ const OUTER_BOX = [
   [35.0, 56.0],
 ];
 
+const BELKINO_COORDS = [36.5878, 55.1215];
+const BELKINO_HERO_IMAGE = `${import.meta.env.BASE_URL}belkino-hero.png`;
+
 const CATEGORY_CHIPS = [
-  {
-    id: 'all',
-    label: 'Все',
-  },
+  { id: 'all', label: 'Все' },
   {
     id: 'sport',
     label: 'Спорт',
-    keywords: ['sport', 'спорт', 'скалодром', 'бассейн', 'стадион', 'фитнес', 'каток', 'олимп'],
+    keywords: ['sport', 'спорт', 'забег', 'скалодром', 'бассейн', 'стадион', 'фитнес', 'каток', 'олимп'],
   },
   {
     id: 'hobby',
     label: 'Хобби',
-    keywords: ['hobby', 'хобби', 'мастер', 'студия', 'глина', 'творч', 'клуб', 'кружок'],
+    keywords: ['hobby', 'хобби', 'мастер-класс', 'мастер', 'игры', 'квиз', 'студия', 'глина', 'творч', 'клуб'],
   },
   {
     id: 'kids',
     label: 'С детьми',
-    keywords: ['kids', 'park', 'дет', 'семейн', 'парк', 'площадк', 'белкин', 'зоо'],
+    keywords: ['kids', 'park', 'дет', 'праздник', 'ярмарка', 'семейн', 'парк', 'площадк', 'белкин'],
   },
   {
     id: 'culture',
     label: 'Культура',
-    keywords: ['culture', 'museum', 'science', 'культур', 'музей', 'театр', 'лекц', 'наук', 'аэс', 'библиотек', 'дом учёных'],
+    keywords: [
+      'culture', 'museum', 'science', 'культур', 'история', 'лекция', 'выставка',
+      'музей', 'театр', 'музыка', 'концерт', 'экскурсия', 'наук', 'аэс', 'дом учёных',
+    ],
   },
-  {
-    id: 'favorites',
-    label: '★ Избранное',
-  },
+  { id: 'favorites', label: 'Избранное' },
 ];
 
-// Тестовые категории для точек с бэкенда, у которых ещё не заполнено поле category
 const ASSIGNABLE_CATEGORIES = ['sport', 'hobby', 'kids', 'culture'];
 
 const CATEGORY_LABELS = {
@@ -83,6 +82,11 @@ const FEED_DATE_CHIPS = [
 
 const MOVE_DEBOUNCE_MS = 350;
 
+function isPlaceholderTitle(value) {
+  const text = String(value ?? '').trim().toLowerCase();
+  return !text || text === 'без названия';
+}
+
 function getPlaceKey(place) {
   return String(place?.id ?? place?.title ?? place?.name ?? '');
 }
@@ -92,13 +96,19 @@ function getRawPlaceTitle(place, preview = null) {
     preview?.title,
     preview?.name,
     preview?.object_name,
+    preview?.raw?.title,
+    preview?.raw?.name,
     place?.title,
     place?.name,
     place?.short_title,
     place?.object_name,
     place?.label,
+    place?.raw?.title,
+    place?.raw?.name,
+    place?.raw?.short_title,
+    place?.raw?.object_name,
   ];
-  const found = candidates.find((v) => typeof v === 'string' && v.trim().length > 0);
+  const found = candidates.find((v) => typeof v === 'string' && !isPlaceholderTitle(v));
   return found ? found.trim() : '';
 }
 
@@ -109,7 +119,6 @@ function getPlaceCoords(place) {
   return [lng, lat];
 }
 
-// Стабильный хэш по id/ключу, чтобы тестовая категория не прыгала при перерендере
 function getStableIndex(seed, fallbackIndex = 0) {
   const str = String(seed ?? '');
   if (!str) return fallbackIndex;
@@ -123,12 +132,9 @@ function getStableIndex(seed, fallbackIndex = 0) {
   return Math.abs(hash);
 }
 
-// Определяем категорию из данных бэкенда; если её нет — выдаём стабильную тестовую
 function resolvePlaceCategory(place, preview, index) {
   const rawCategory = String(place?.category || preview?.category || '').toLowerCase().trim();
-  if (CATEGORY_LABELS[rawCategory]) {
-    return rawCategory;
-  }
+  if (CATEGORY_LABELS[rawCategory]) return rawCategory;
 
   const haystack = [
     rawCategory,
@@ -149,9 +155,64 @@ function resolvePlaceCategory(place, preview, index) {
     }
   }
 
-  // Тестовое распределение по вкладкам, пока бэкенд не отдаёт явные категории
   const idx = getStableIndex(place?.id, index) % ASSIGNABLE_CATEGORIES.length;
   return ASSIGNABLE_CATEGORIES[idx];
+}
+
+function matchesEventCategory(ev, categoryId, isFavorite) {
+  if (categoryId === 'all') return true;
+  if (categoryId === 'favorites') return isFavorite(ev.id);
+
+  const chip = CATEGORY_CHIPS.find((c) => c.id === categoryId);
+  if (!chip?.keywords) return true;
+
+  const haystack = [
+    ev.title,
+    ev.description,
+    ev.place,
+    ...(Array.isArray(ev.tags) ? ev.tags : []),
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .toLowerCase();
+
+  return chip.keywords.some((kw) => haystack.includes(kw));
+}
+
+function matchesEventDateFilter(ev, dateFilter) {
+  if (!dateFilter || !ev?.date) return true;
+  const [y, m, d] = ev.date.split('-').map(Number);
+  const evDate = new Date(y, m - 1, d);
+  const now = new Date();
+
+  if (dateFilter === 'today') {
+    return (
+      evDate.getFullYear() === now.getFullYear() &&
+      evDate.getMonth() === now.getMonth() &&
+      evDate.getDate() === now.getDate()
+    );
+  }
+  if (dateFilter === 'weekend') {
+    const dayOfWeek = evDate.getDay();
+    return dayOfWeek === 0 || dayOfWeek === 6;
+  }
+  return true;
+}
+
+function formatAfishaDate(dateKey, time) {
+  if (!dateKey) return time || '';
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const date = new Date(y, m - 1, d);
+  const weekday = new Intl.DateTimeFormat('ru-RU', { weekday: 'short' }).format(date);
+  const weekdayCap = weekday.charAt(0).toUpperCase() + weekday.slice(1);
+  const month = new Intl.DateTimeFormat('ru-RU', { month: 'long' }).format(date);
+  const monthCap = month.charAt(0).toUpperCase() + month.slice(1);
+  return `${weekdayCap}, ${d} ${monthCap}${time ? ` · ${time}` : ''}`;
+}
+
+function capitalize(str) {
+  if (!str) return '';
+  return str.charAt(0).toUpperCase() + str.slice(1);
 }
 
 function getAdaptivePadding() {
@@ -219,10 +280,12 @@ export default function App() {
   const [isMapLoaded, setIsMapLoaded] = useState(false);
   const [isLoadingPlaces, setIsLoadingPlaces] = useState(false);
   const [showDefaultMapIcons, setShowDefaultMapIcons] = useState(false);
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
 
-  const [view, setView] = useState('map'); // 'map' | 'feed' | 'calendar'
-  const [activeCategory, setActiveCategory] = useState('all');
-  const [activeDateFilter, setActiveDateFilter] = useState('weekend');
+  const [view, setView] = useState('feed'); // 'feed' | 'map' | 'calendar'
+  const [mapCategory, setMapCategory] = useState('all');
+  const [feedCategory, setFeedCategory] = useState('all');
+  const [feedDateFilter, setFeedDateFilter] = useState(null); // null | 'today' | 'weekend'
 
   const [places, setPlaces] = useState([]);
   const [previewsById, setPreviewsById] = useState({});
@@ -233,16 +296,15 @@ export default function App() {
 
   const { toggleFavorite, isFavorite } = useFavorites();
 
-  // Обогащаем все точки реальными названиями (из списка или превью) и категориями
+  // Обогащённые точки для карты
   const enrichedPlaces = useMemo(() => {
     const rawList = Array.isArray(places) ? places : [];
     return rawList
       .filter((p) => p && p.visible !== false)
       .map((place, index) => {
         const key = getPlaceKey(place);
-        const preview = place.id !== undefined && place.id !== null
-          ? previewsById[String(place.id)]
-          : null;
+        const preview =
+          place.id !== undefined && place.id !== null ? previewsById[String(place.id)] : null;
 
         const title = getRawPlaceTitle(place, preview) || `Точка #${place.id ?? index + 1}`;
         const categoryId = resolvePlaceCategory(place, preview, index);
@@ -257,7 +319,6 @@ export default function App() {
           ...place,
           _key: key,
           _title: title,
-          _hasRealTitle: Boolean(getRawPlaceTitle(place, preview)),
           _categoryId: categoryId,
           _categoryLabel: categoryLabel,
           _tags: [categoryLabel, ...extraTags].slice(0, 2),
@@ -266,28 +327,33 @@ export default function App() {
       });
   }, [places, previewsById]);
 
-  // Отфильтрованный список точек под активную вкладку категории
-  const visiblePlaces = useMemo(() => {
-    if (activeCategory === 'all') return enrichedPlaces;
-    if (activeCategory === 'favorites') {
+  // Отфильтрованные точки карты
+  const visibleMapPlaces = useMemo(() => {
+    if (mapCategory === 'all') return enrichedPlaces;
+    if (mapCategory === 'favorites') {
       return enrichedPlaces.filter((p) => isFavorite(p._key));
     }
-    return enrichedPlaces.filter((p) => p._categoryId === activeCategory);
-  }, [enrichedPlaces, activeCategory, isFavorite]);
+    return enrichedPlaces.filter((p) => p._categoryId === mapCategory);
+  }, [enrichedPlaces, mapCategory, isFavorite]);
 
-  // Текущая выбранная точка для карточки деталей
+  // Отфильтрованные мероприятия для экрана «Лента / Афиша»
+  const visibleFeedEvents = useMemo(() => {
+    return (Array.isArray(eventsData) ? eventsData : [])
+      .filter((ev) => matchesEventDateFilter(ev, feedDateFilter))
+      .filter((ev) => matchesEventCategory(ev, feedCategory, isFavorite));
+  }, [feedDateFilter, feedCategory, isFavorite]);
+
   const selectedPlace = useMemo(() => {
     if (customEventPlace) return customEventPlace;
-    if (!selectedPlaceKey) return visiblePlaces[0] || null;
+    if (!selectedPlaceKey) return visibleMapPlaces[0] || null;
     return (
-      visiblePlaces.find((p) => p._key === selectedPlaceKey) ||
+      visibleMapPlaces.find((p) => p._key === selectedPlaceKey) ||
       enrichedPlaces.find((p) => p._key === selectedPlaceKey) ||
-      visiblePlaces[0] ||
+      visibleMapPlaces[0] ||
       null
     );
-  }, [customEventPlace, selectedPlaceKey, visiblePlaces, enrichedPlaces]);
+  }, [customEventPlace, selectedPlaceKey, visibleMapPlaces, enrichedPlaces]);
 
-  // Загрузка превью для конкретной выбранной точки
   const fetchPlacePreview = useCallback(async (place) => {
     if (!place || usingFallbackRef.current || place.id === undefined || place.id === null) {
       setIsLoadingPreview(false);
@@ -322,7 +388,7 @@ export default function App() {
     }
   }, []);
 
-  // Если бэкенд в /objects не отдал названия — подтягиваем их из /preview в фоне
+  // Автодогрузка названий из /preview, если /objects не отдал title
   useEffect(() => {
     if (usingFallbackRef.current || !Array.isArray(places) || places.length === 0) return;
 
@@ -359,12 +425,9 @@ export default function App() {
         });
     });
 
-    return () => {
-      controller.abort();
-    };
+    return () => controller.abort();
   }, [places]);
 
-  // Выбор точки (с карты или из ленты)
   const selectPlace = useCallback(
     (place, { fly = false, switchToMap = false } = {}) => {
       if (!place) return;
@@ -388,21 +451,20 @@ export default function App() {
     [fetchPlacePreview]
   );
 
-  // При переключении категории обновляем выбранную точку, если старая скрылась фильтром
   useEffect(() => {
     setCustomEventPlace(null);
-    if (visiblePlaces.length === 0) {
+    if (visibleMapPlaces.length === 0) {
       setSelectedPlaceKey(null);
       return;
     }
-    const stillVisible = visiblePlaces.some((p) => p._key === selectedPlaceKey);
+    const stillVisible = visibleMapPlaces.some((p) => p._key === selectedPlaceKey);
     if (!stillVisible) {
-      setSelectedPlaceKey(visiblePlaces[0]._key);
-      fetchPlacePreview(visiblePlaces[0]);
+      setSelectedPlaceKey(visibleMapPlaces[0]._key);
+      fetchPlacePreview(visibleMapPlaces[0]);
     }
-  }, [activeCategory, visiblePlaces, selectedPlaceKey, fetchPlacePreview]);
+  }, [mapCategory, visibleMapPlaces, selectedPlaceKey, fetchPlacePreview]);
 
-  // 1. Инициализация карты MapLibre и загрузка объектов по текущим границам
+  // 1. Инициализация карты MapLibre
   useEffect(() => {
     if (!mapContainer.current || !maplibregl) return;
 
@@ -607,7 +669,6 @@ export default function App() {
     };
   }, []);
 
-  // Пересчёт размеров карты при возврате на вкладку «Карта»
   useEffect(() => {
     if (view === 'map' && mapRef.current) {
       requestAnimationFrame(() => {
@@ -616,15 +677,14 @@ export default function App() {
     }
   }, [view]);
 
-  // 2. Синхронизация маркеров на карте (обёртка под MapLibre + внутренняя кнопка-пилюля)
+  // 2. Синхронизация неплавающих маркеров
   useEffect(() => {
     const map = mapRef.current;
     if (!isMapLoaded || !map) return;
 
-    const validPlaces = visiblePlaces.filter((place) => Boolean(getPlaceCoords(place)));
+    const validPlaces = visibleMapPlaces.filter((place) => Boolean(getPlaceCoords(place)));
     const nextKeys = new Set(validPlaces.map((p) => p._key));
 
-    // Удаляем маркеры, ушедшие из текущей категории или области карты
     Object.entries(markersRef.current).forEach(([key, entry]) => {
       if (!nextKeys.has(key)) {
         entry.marker.remove();
@@ -632,7 +692,6 @@ export default function App() {
       }
     });
 
-    // Добавляем новые маркеры и обновляем текст у существующих (если название догрузилось из превью)
     validPlaces.forEach((place) => {
       const key = place._key;
       const existing = markersRef.current[key];
@@ -649,11 +708,9 @@ export default function App() {
       const coords = getPlaceCoords(place);
       if (!coords) return;
 
-      // ВНЕШНЯЯ обёртка — её transform принадлежит ТОЛЬКО MapLibre (не плавает при зуме/сдвиге)
       const anchorEl = document.createElement('div');
       anchorEl.className = 'map-marker-anchor';
 
-      // ВНУТРЕННЯЯ кнопка — отвечает за дизайн, hover и scale
       const pillEl = document.createElement('button');
       pillEl.type = 'button';
       pillEl.className = 'map-pill-marker';
@@ -673,7 +730,6 @@ export default function App() {
         selectPlace(entry.place, { fly: true });
       });
 
-      // anchor: 'bottom' привязывает острие хвостика пина ровно к координате [lng, lat]
       const marker = new maplibregl.Marker({ element: anchorEl, anchor: 'bottom' })
         .setLngLat(coords)
         .addTo(map);
@@ -681,9 +737,9 @@ export default function App() {
       entry.marker = marker;
       markersRef.current[key] = entry;
     });
-  }, [visiblePlaces, isMapLoaded, selectPlace]);
+  }, [visibleMapPlaces, isMapLoaded, selectPlace]);
 
-  // 3. Подсветка активного маркера (меняем класс на внутренней кнопке, не трогая transform обёртки)
+  // 3. Подсветка активного маркера
   useEffect(() => {
     const activeKey = selectedPlace ? selectedPlace._key || getPlaceKey(selectedPlace) : null;
     Object.entries(markersRef.current).forEach(([key, { anchorEl, pillEl }]) => {
@@ -691,7 +747,7 @@ export default function App() {
       pillEl.classList.toggle('map-pill-marker--active', isActive);
       anchorEl.style.zIndex = isActive ? '20' : '1';
     });
-  }, [selectedPlace, visiblePlaces]);
+  }, [selectedPlace, visibleMapPlaces]);
 
   const toggleMapPoi = () => {
     const next = !showDefaultMapIcons;
@@ -713,6 +769,14 @@ export default function App() {
     });
   };
 
+  const handleGoToBelkino = () => {
+    setView('map');
+    requestAnimationFrame(() => {
+      mapRef.current?.resize();
+      mapRef.current?.flyTo({ center: BELKINO_COORDS, zoom: 14.3, duration: 850 });
+    });
+  };
+
   const handleEventSelect = (event) => {
     const lng = Number(event.location?.lng ?? event.lng);
     const lat = Number(event.location?.lat ?? event.lat);
@@ -721,8 +785,11 @@ export default function App() {
       id: `event-${event.id ?? event.title}`,
       _key: `event-${event.id ?? event.title}`,
       _title: event.title,
-      _tags: Array.isArray(event.tags) && event.tags.length > 0 ? event.tags.slice(0, 2) : ['Событие'],
-      address: `${formatDateRu(event.date)}, ${event.time} · ${event.place}`,
+      _tags:
+        Array.isArray(event.tags) && event.tags.length > 0
+          ? event.tags.slice(0, 2).map(capitalize)
+          : ['Событие'],
+      address: `${formatDateRu(event.date)}, ${event.time} · ${event.place}${event.price ? ` · ${event.price}` : ''}`,
       description: event.description || '',
       lng,
       lat,
@@ -731,9 +798,12 @@ export default function App() {
     setView('map');
     setCustomEventPlace(syntheticPlace);
 
-    if (mapRef.current && Number.isFinite(lng) && Number.isFinite(lat)) {
-      mapRef.current.flyTo({ center: [lng, lat], zoom: 14.5, duration: 800 });
-    }
+    requestAnimationFrame(() => {
+      mapRef.current?.resize();
+      if (mapRef.current && Number.isFinite(lng) && Number.isFinite(lat)) {
+        mapRef.current.flyTo({ center: [lng, lat], zoom: 14.5, duration: 800 });
+      }
+    });
   };
 
   const handleSharePlace = async (place) => {
@@ -765,8 +835,7 @@ export default function App() {
     );
   };
 
-  // Счётчики точек по категориям для удобного тестирования вкладок
-  const categoryCounts = useMemo(() => {
+  const mapCategoryCounts = useMemo(() => {
     const counts = { all: enrichedPlaces.length, favorites: 0 };
     ASSIGNABLE_CATEGORIES.forEach((id) => {
       counts[id] = 0;
@@ -791,13 +860,13 @@ export default function App() {
 
   return (
     <div className="page-shell">
+      {/* Шапка */}
       <header className="top-nav">
         <button
           type="button"
           className="brand-pill"
           onClick={() => {
-            setView('map');
-            handleResetCityView();
+            setView('feed');
           }}
         >
           ОБНИНСК БЛИЖЕ
@@ -851,15 +920,15 @@ export default function App() {
 
           <div className="chips-scroll" role="tablist" aria-label="Категории мест">
             {CATEGORY_CHIPS.map((chip) => {
-              const count = categoryCounts[chip.id] ?? 0;
+              const count = mapCategoryCounts[chip.id] ?? 0;
               return (
                 <button
                   key={chip.id}
                   type="button"
                   role="tab"
-                  aria-selected={activeCategory === chip.id}
-                  className={`pill-chip ${activeCategory === chip.id ? 'pill-chip--blue' : ''}`}
-                  onClick={() => setActiveCategory(chip.id)}
+                  aria-selected={mapCategory === chip.id}
+                  className={`pill-chip ${mapCategory === chip.id ? 'pill-chip--blue' : ''}`}
+                  onClick={() => setMapCategory(chip.id)}
                 >
                   {chip.label}
                   {count > 0 && <span className="pill-chip__count">{count}</span>}
@@ -1003,126 +1072,138 @@ export default function App() {
                 <span className="title-mobile">Лента Обнинска</span>
               </h1>
               <p className="page-subtitle">
-                <span className="title-desktop">
-                  Планы на вечер, выходные и свободный час.
-                </span>
-                <span className="title-mobile">
-                  События, встречи и новые места рядом.
-                </span>
+                Планы на вечер, выходные и свободный час.
               </p>
             </div>
 
+            {/* Ряд фильтров по дате */}
             <div className="chips-scroll">
-              {FEED_DATE_CHIPS.map((chip) => (
+              {FEED_DATE_CHIPS.map((chip) => {
+                const isActive = feedDateFilter === chip.id;
+                return (
+                  <button
+                    key={chip.id}
+                    type="button"
+                    className={`pill-chip ${isActive ? 'pill-chip--dark' : ''}`}
+                    onClick={() => {
+                      if (chip.id === 'calendar') {
+                        setView('calendar');
+                      } else {
+                        setFeedDateFilter((prev) => (prev === chip.id ? null : chip.id));
+                      }
+                    }}
+                  >
+                    {chip.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Ряд фильтров по категориям */}
+            <div className="chips-scroll">
+              {CATEGORY_CHIPS.map((chip) => (
                 <button
                   key={chip.id}
                   type="button"
-                  className={`pill-chip ${activeDateFilter === chip.id ? 'pill-chip--dark' : ''}`}
-                  onClick={() => {
-                    if (chip.id === 'calendar') {
-                      setView('calendar');
-                    } else {
-                      setActiveDateFilter(chip.id);
-                    }
-                  }}
+                  className={`pill-chip ${feedCategory === chip.id ? 'pill-chip--blue' : ''}`}
+                  onClick={() => setFeedCategory(chip.id)}
                 >
                   {chip.label}
                 </button>
               ))}
             </div>
 
-            <div className="chips-scroll">
-              {CATEGORY_CHIPS.map((chip) => {
-                const count = categoryCounts[chip.id] ?? 0;
-                return (
+            {/* Двухколоночный баннер «Выходные в Белкино» + фото пруда */}
+            <div className="hero-split">
+              <div className="hero-feature-card">
+                <div className="hero-feature-card__body">
+                  <span className="hero-badge">ВЫБОР НА НЕДЕЛЮ</span>
+                  <h2>
+                    Выходные
+                    <br />
+                    в Белкино
+                  </h2>
+                  <p>Прогулка у пруда, встречи и время для своих.</p>
                   <button
-                    key={chip.id}
                     type="button"
-                    className={`pill-chip ${activeCategory === chip.id ? 'pill-chip--blue' : ''}`}
-                    onClick={() => setActiveCategory(chip.id)}
+                    className="hero-cta-btn"
+                    onClick={handleGoToBelkino}
                   >
-                    {chip.label}
-                    {count > 0 && <span className="pill-chip__count">{count}</span>}
+                    Смотреть на карте
                   </button>
-                );
-              })}
-            </div>
-
-            <div className="hero-feature-card">
-              <div className="hero-feature-card__body">
-                <span className="hero-badge">ВЫБОР НА НЕДЕЛЮ</span>
-                <h2>Выходные в Белкино</h2>
-                <p>Прогулка у пруда, встречи и время для своих.</p>
-                <button
-                  type="button"
-                  className="hero-cta-btn"
-                  onClick={() => {
-                    setView('map');
-                    handleResetCityView();
-                  }}
-                >
-                  Смотреть на карте
-                </button>
+                </div>
               </div>
-              <AtomIllustration className="hero-feature-card__atom" />
+
+              <div className="hero-photo-card" onClick={handleGoToBelkino}>
+                {!heroImgFailed ? (
+                  <img
+                    src={BELKINO_HERO_IMAGE}
+                    alt="Закат у пруда в Белкинском парке Обнинска"
+                    className="hero-photo-card__img"
+                    onError={() => setHeroImgFailed(true)}
+                  />
+                ) : (
+                  <div className="hero-photo-card__fallback">
+                    <span>Положите картинку в public/belkino-hero.jpg</span>
+                  </div>
+                )}
+              </div>
             </div>
 
-            <h2 className="section-heading">
-              {activeCategory === 'favorites'
-                ? 'Избранные места'
-                : activeCategory !== 'all'
-                  ? CATEGORY_LABELS[activeCategory]
-                  : activeDateFilter === 'today'
-                    ? 'Места на сегодня'
-                    : 'На выходных'}
-            </h2>
+            {/* Секция «Афиша» */}
+            <h2 className="section-heading">Афиша</h2>
 
-            {isLoadingPlaces && visiblePlaces.length === 0 ? (
-              <p className="empty-state">Загружаем места Обнинска...</p>
-            ) : visiblePlaces.length === 0 ? (
+            {visibleFeedEvents.length === 0 ? (
               <p className="empty-state">
-                {activeCategory === 'favorites'
+                {feedCategory === 'favorites'
                   ? 'В избранном пока пусто — нажмите ★ на любой карточке.'
-                  : 'По выбранному фильтру пока нет точек. Попробуйте выбрать «Все».'}
+                  : 'По выбранным фильтрам мероприятий пока нет.'}
               </p>
             ) : (
-              <div className="feed-grid">
-                {visiblePlaces.map((place, index) => {
-                  const isAccent = index % 3 === 1;
-                  const address = place._preview?.address || place.address;
-                  const description = place._preview?.description || place.description;
+              <div className="afisha-grid">
+                {visibleFeedEvents.map((ev, index) => {
+                  const isBlue = index % 3 === 1;
+                  const firstTag = capitalize(ev.tags?.[0] || 'Событие');
+                  const fav = isFavorite(ev.id);
 
                   return (
                     <article
-                      key={place._key}
-                      className={`feed-card ${isAccent ? 'feed-card--blue' : ''}`}
-                      onClick={() => selectPlace(place, { fly: true, switchToMap: true })}
+                      key={ev.id}
+                      className={`afisha-card ${isBlue ? 'afisha-card--blue' : ''}`}
+                      onClick={() => handleEventSelect(ev)}
                     >
-                      <div className="feed-card__head">
-                        <span className="small-pill">{place._categoryLabel}</span>
-                        <button
-                          type="button"
-                          className={`fav-icon-btn ${isFavorite(place._key) ? 'fav-icon-btn--active' : ''}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleFavorite(place._key);
-                          }}
-                          aria-label="В избранное"
-                        >
-                          ★
-                        </button>
+                      <div>
+                        <div className="afisha-card__head">
+                          <span className="afisha-tag-pill">{firstTag}</span>
+                          <span className="afisha-card__date">
+                            {formatAfishaDate(ev.date, ev.time)}
+                          </span>
+                        </div>
+                        <h3 className="afisha-card__title">{ev.title}</h3>
                       </div>
 
-                      <h3 className="feed-card__title">{place._title}</h3>
-
-                      <div className="feed-card__footer">
-                        <div className="feed-card__text">
-                          {address && <p className="feed-card__meta">{address}</p>}
-                          {description && <p className="feed-card__desc">{description}</p>}
+                      <div className="afisha-card__bottom">
+                        <p className="afisha-card__meta">
+                          {ev.place}
+                          {ev.price ? ` · ${ev.price}` : ''}
+                        </p>
+                        <div className="afisha-card__actions">
+                          <button
+                            type="button"
+                            className={`afisha-star-btn ${fav ? 'afisha-star-btn--active' : ''}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleFavorite(ev.id);
+                            }}
+                            aria-label="В избранное"
+                            title="В избранное"
+                          >
+                            ★
+                          </button>
+                          <span className="afisha-card__arrow" aria-hidden="true">
+                            ↗
+                          </span>
                         </div>
-                        <span className="feed-card__arrow" aria-hidden="true">
-                          ↗
-                        </span>
                       </div>
                     </article>
                   );
@@ -1136,14 +1217,18 @@ export default function App() {
         {view === 'calendar' && (
           <section className="view-section">
             <div className="page-hero">
-              <h1 className="page-title">Календарь Обнинска</h1>
+              <h1 className="page-title">Календарь событий</h1>
               <p className="page-subtitle">
-                Выберите дату, чтобы посмотреть ближайшие события и перейти к точке на карте.
+                Планы на вечер, выходные и свободный час.
               </p>
             </div>
-            <div className="calendar-wrapper">
-              <CalendarView events={eventsData} onSelectEvent={handleEventSelect} />
-            </div>
+
+            <CalendarView
+              events={eventsData}
+              onSelectEvent={handleEventSelect}
+              isFavorite={isFavorite}
+              onToggleFavorite={toggleFavorite}
+            />
           </section>
         )}
       </main>
