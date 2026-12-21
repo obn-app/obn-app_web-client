@@ -68,7 +68,8 @@ export async function getMapObjects({ bounds, filters = {}, signal } = {}) {
 }
 
 /**
- * GET /api/v1/map/objects/{object_id}/preview
+ * Загружает превью объекта через GET /api/v1/map/objects/{object_id}
+ * (в обход /preview, который падает с 500 при пустом short_description)
  */
 export async function getMapObjectPreview(objectId, { signal, force = false } = {}) {
   const key = String(objectId);
@@ -76,11 +77,11 @@ export async function getMapObjectPreview(objectId, { signal, force = false } = 
     return cache.preview.get(key);
   }
 
-  const data = await apiRequest(`${BASE_PATH}/${encodeURIComponent(key)}/preview`, { signal });
-  const preview = normalizeMapObjectPreview(data);
-
-  if (preview) cache.preview.set(key, preview);
-  return preview;
+  const info = await getMapObjectInfo(key, { signal, force });
+  if (info) {
+    cache.preview.set(key, info);
+  }
+  return info;
 }
 
 /**

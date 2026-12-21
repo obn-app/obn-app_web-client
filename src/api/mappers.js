@@ -72,7 +72,6 @@ export function normalizeMapObject(raw) {
 
   return {
     id: item.id ?? item.object_id ?? item.uuid ?? item.title ?? item.name,
-    // Оставляем пустую строку вместо 'Без названия', чтобы App.jsx подтянул название из /preview
     title: pickTitle(item),
     description: item.description ?? item.short_description ?? '',
     address: item.address ?? item.full_address ?? '',
