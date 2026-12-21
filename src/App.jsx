@@ -1038,10 +1038,6 @@ export default function App() {
                         {shareFeedback || 'Поделиться'}
                       </button>
                     </div>
-
-                    <p className="detail-card__footnote">
-                      Данные загружены из базы «Обнинск ближе»
-                    </p>
                   </>
                 ) : (
                   <p className="detail-card__empty">
