@@ -17,17 +17,6 @@ export const GLOBAL_BBOX = {
   north: 90,
 };
 
-// Простой кэш в памяти для деталей конкретных объектов
-const cache = {
-  preview: new Map(),
-  info: new Map(),
-  comments: new Map(),
-  events: new Map(),
-};
-
-/**
- * Приводит объект MapLibre LngLatBounds или обычный { west, east, south, north } к query-параметрам
- */
 export function toBboxParams(bounds) {
   if (!bounds) return GLOBAL_BBOX;
 
@@ -49,7 +38,7 @@ export function toBboxParams(bounds) {
 }
 
 /**
- * GET /api/v1/map/objects
+ * GET /api/v1/map/objects/
  */
 export async function getMapObjects({ bounds, filters = {}, signal } = {}) {
   const params = {
@@ -57,7 +46,7 @@ export async function getMapObjects({ bounds, filters = {}, signal } = {}) {
     ...filters,
   };
 
-  const data = await apiRequest(BASE_PATH, { params, signal });
+  const data = await apiRequest(`${BASE_PATH}/`, { params, signal });
   const list = extractList(data);
 
   if (!list) {
@@ -68,85 +57,53 @@ export async function getMapObjects({ bounds, filters = {}, signal } = {}) {
 }
 
 /**
- * Загружает превью объекта через GET /api/v1/map/objects/{object_id}
- * (в обход /preview, который падает с 500 при пустом short_description)
+ * GET /api/v1/map/objects/{object_id}/preview/
  */
-export async function getMapObjectPreview(objectId, { signal, force = false } = {}) {
+export async function getMapObjectPreview(objectId, { signal } = {}) {
   const key = String(objectId);
-  if (!force && cache.preview.has(key)) {
-    return cache.preview.get(key);
-  }
-
-  const info = await getMapObjectInfo(key, { signal, force });
-  if (info) {
-    cache.preview.set(key, info);
-  }
-  return info;
+  const data = await apiRequest(`${BASE_PATH}/${encodeURIComponent(key)}/preview/`, { signal });
+  return normalizeMapObjectPreview(data);
 }
 
 /**
- * GET /api/v1/map/objects/{object_id}
+ * GET /api/v1/map/objects/{object_id}/
  */
-export async function getMapObjectInfo(objectId, { signal, force = false } = {}) {
+export async function getMapObjectInfo(objectId, { signal } = {}) {
   const key = String(objectId);
-  if (!force && cache.info.has(key)) {
-    return cache.info.get(key);
-  }
-
-  const data = await apiRequest(`${BASE_PATH}/${encodeURIComponent(key)}`, { signal });
-  const info = normalizeMapObjectInfo(data);
-
-  if (info) cache.info.set(key, info);
-  return info;
+  const data = await apiRequest(`${BASE_PATH}/${encodeURIComponent(key)}/`, { signal });
+  return normalizeMapObjectInfo(data);
 }
 
 /**
- * GET /api/v1/map/objects/{object_id}/comments
+ * GET /api/v1/map/objects/{object_id}/comments/
  */
-export async function getMapObjectComments(objectId, { params, signal, force = false } = {}) {
-  const key = `${objectId}:${JSON.stringify(params || {})}`;
-  if (!force && cache.comments.has(key)) {
-    return cache.comments.get(key);
-  }
-
-  const data = await apiRequest(`${BASE_PATH}/${encodeURIComponent(objectId)}/comments`, {
+export async function getMapObjectComments(objectId, { params, signal } = {}) {
+  const data = await apiRequest(`${BASE_PATH}/${encodeURIComponent(objectId)}/comments/`, {
     params,
     signal,
   });
-
-  const comments = (extractList(data) || []).map(normalizeComment).filter(Boolean);
-  cache.comments.set(key, comments);
-  return comments;
+  return (extractList(data) || []).map(normalizeComment).filter(Boolean);
 }
 
 /**
- * GET /api/v1/map/objects/{object_id}/events
+ * GET /api/v1/map/objects/{object_id}/events/
  */
-export async function getMapObjectEvents(objectId, { params, signal, force = false } = {}) {
-  const key = `${objectId}:${JSON.stringify(params || {})}`;
-  if (!force && cache.events.has(key)) {
-    return cache.events.get(key);
-  }
-
-  const data = await apiRequest(`${BASE_PATH}/${encodeURIComponent(objectId)}/events`, {
+export async function getMapObjectEvents(objectId, { params, signal } = {}) {
+  const data = await apiRequest(`${BASE_PATH}/${encodeURIComponent(objectId)}/events/`, {
     params,
     signal,
   });
-
-  const events = (extractList(data) || []).map(normalizeObjectEvent).filter(Boolean);
-  cache.events.set(key, events);
-  return events;
+  return (extractList(data) || []).map(normalizeObjectEvent).filter(Boolean);
 }
 
 /**
- * Параллельная загрузка данных для полной панели объекта.
- * Использует allSettled, чтобы ошибка в комментариях/событиях не ломала основную карточку.
+ * Параллельная загрузка полной карточки объекта карты (инфо + комментарии + события)
  */
-export async function getMapObjectBundle(objectId, { signal, force = false } = {}) {
+export async function getMapObjectBundle(objectId, { signal } = {}) {
   const [infoRes, commentsRes, eventsRes] = await Promise.allSettled([
-    getMapObjectInfo(objectId, { signal, force }),
-    getMapObjectComments(objectId, { signal, force }),
-    getMapObjectEvents(objectId, { signal, force }),
+    getMapObjectInfo(objectId, { signal }),
+    getMapObjectComments(objectId, { signal }),
+    getMapObjectEvents(objectId, { signal }),
   ]);
 
   if (infoRes.status === 'rejected') {
@@ -162,21 +119,4 @@ export async function getMapObjectBundle(objectId, { signal, force = false } = {
       events: eventsRes.status === 'rejected' ? eventsRes.reason : null,
     },
   };
-}
-
-export function clearMapObjectsCache(objectId) {
-  if (objectId === undefined) {
-    Object.values(cache).forEach((store) => store.clear());
-    return;
-  }
-
-  const key = String(objectId);
-  cache.preview.delete(key);
-  cache.info.delete(key);
-
-  [cache.comments, cache.events].forEach((store) => {
-    for (const k of store.keys()) {
-      if (k.startsWith(`${key}:`)) store.delete(k);
-    }
-  });
 }

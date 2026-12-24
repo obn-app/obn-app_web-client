@@ -19,7 +19,17 @@ export function buildQuery(params = {}) {
 
   Object.entries(params).forEach(([key, value]) => {
     if (value === undefined || value === null || value === '') return;
-    search.set(key, String(value));
+
+    if (Array.isArray(value)) {
+      value.forEach((item) => {
+        if (item !== undefined && item !== null && item !== '') {
+          search.append(key, item instanceof Date ? item.toISOString() : String(item));
+        }
+      });
+      return;
+    }
+
+    search.set(key, value instanceof Date ? value.toISOString() : String(value));
   });
 
   const str = search.toString();
@@ -60,3 +70,4 @@ export async function apiRequest(path, { params, signal, headers, ...options } =
   if (res.status === 204) return null;
   return isJson ? res.json() : res.text();
 }
+

@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import fallbackPlacesData from './places.json';
-import eventsData from './events.json';
 import obninskBorder from './obninsk_border.json';
 import CalendarView from './components/CalendarView';
 import { useFavorites } from './hooks/useFavorites';
-import { formatDateRu } from './utils/dates';
+import { dateKey, formatDateRu } from './utils/dates';
 import {
   getMapObjects,
   getMapObjectPreview,
+  getMapObjectBundle,
+  getEvents,
+  getEventBundle,
+  getEventsWithDetails,
   isAbortError,
 } from './api';
 import './App.css';
 
 const maplibregl = window.maplibregl;
+const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
 const OBNINSK_CENTER = [36.6010, 55.1040];
 
@@ -35,7 +38,7 @@ const OUTER_BOX = [
 ];
 
 const BELKINO_COORDS = [36.5878, 55.1215];
-const BELKINO_HERO_IMAGE = `${import.meta.env.BASE_URL}belkino-hero.png`;
+const BELKINO_HERO_IMAGE = `${import.meta.env.BASE_URL}belkino-hero.jpg`;
 
 const CATEGORY_CHIPS = [
   { id: 'all', label: 'Все' },
@@ -65,13 +68,17 @@ const CATEGORY_CHIPS = [
   { id: 'favorites', label: 'Избранное' },
 ];
 
-const ASSIGNABLE_CATEGORIES = ['sport', 'hobby', 'kids', 'culture'];
-
 const CATEGORY_LABELS = {
   sport: 'Спорт',
   hobby: 'Хобби',
   kids: 'С детьми',
   culture: 'Культура',
+  museum: 'Культура',
+  science: 'Наука',
+  park: 'Парк',
+  music: 'Музыка',
+  theater: 'Театр',
+  education: 'Лекция',
 };
 
 const FEED_DATE_CHIPS = [
@@ -80,83 +87,190 @@ const FEED_DATE_CHIPS = [
   { id: 'calendar', label: 'Выбрать дату' },
 ];
 
+const WEEKDAY_LABELS = {
+  mon: 'Пн',
+  monday: 'Пн',
+  tue: 'Вт',
+  tuesday: 'Вт',
+  wed: 'Ср',
+  wednesday: 'Ср',
+  thu: 'Чт',
+  thursday: 'Чт',
+  fri: 'Пт',
+  friday: 'Пт',
+  sat: 'Сб',
+  saturday: 'Сб',
+  sun: 'Вс',
+  sunday: 'Вс',
+};
+
 const MOVE_DEBOUNCE_MS = 350;
 
-function isPlaceholderTitle(value) {
-  const text = String(value ?? '').trim().toLowerCase();
-  return !text || text === 'без названия';
-}
-
 function getPlaceKey(place) {
-  return String(place?.id ?? place?.title ?? place?.name ?? '');
-}
-
-function getRawPlaceTitle(place, preview = null) {
-  const candidates = [
-    preview?.title,
-    preview?.name,
-    preview?.object_name,
-    preview?.raw?.title,
-    preview?.raw?.name,
-    place?.title,
-    place?.name,
-    place?.short_title,
-    place?.object_name,
-    place?.label,
-    place?.raw?.title,
-    place?.raw?.name,
-    place?.raw?.short_title,
-    place?.raw?.object_name,
-  ];
-  const found = candidates.find((v) => typeof v === 'string' && !isPlaceholderTitle(v));
-  return found ? found.trim() : '';
+  return String(place?.id ?? '');
 }
 
 function getPlaceCoords(place) {
-  const lng = Number(place?.lng ?? place?.longitude ?? place?.lon);
-  const lat = Number(place?.lat ?? place?.latitude);
+  const lng = Number(place?.lng ?? place?.lon ?? place?.location?.lng);
+  const lat = Number(place?.lat ?? place?.location?.lat);
   if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
   return [lng, lat];
 }
 
-function getStableIndex(seed, fallbackIndex = 0) {
-  const str = String(seed ?? '');
-  if (!str) return fallbackIndex;
-  const num = Number(str);
-  if (Number.isFinite(num)) return Math.abs(Math.trunc(num));
-
-  let hash = 0;
-  for (let i = 0; i < str.length; i += 1) {
-    hash = (hash * 31 + str.charCodeAt(i)) | 0;
-  }
-  return Math.abs(hash);
+function resolveImageUrl(path) {
+  if (!path) return '';
+  if (/^https?:\/\//i.test(path) || path.startsWith('data:')) return path;
+  const normalized = path.startsWith('/') ? path : `/${path}`;
+  return API_BASE ? `${API_BASE}${normalized}` : normalized;
 }
 
-function resolvePlaceCategory(place, preview, index) {
-  const rawCategory = String(place?.category || preview?.category || '').toLowerCase().trim();
-  if (CATEGORY_LABELS[rawCategory]) return rawCategory;
-
-  const haystack = [
-    rawCategory,
-    getRawPlaceTitle(place, preview),
-    place?.description,
-    preview?.description,
-    ...(Array.isArray(place?.tags) ? place.tags : []),
-    ...(Array.isArray(place?.categories) ? place.categories : []),
-  ]
-    .filter(Boolean)
-    .join(' ')
-    .toLowerCase();
-
-  for (const chip of CATEGORY_CHIPS) {
-    if (!chip.keywords) continue;
-    if (chip.keywords.some((kw) => haystack.includes(kw))) {
-      return chip.id;
-    }
+function formatWorkingHours(workingHours) {
+  if (!workingHours) return [];
+  if (typeof workingHours === 'string') {
+    return workingHours.split('\n').map((s) => s.trim()).filter(Boolean);
   }
+  if (Array.isArray(workingHours)) {
+    return workingHours
+      .map((item) => {
+        if (typeof item === 'string') return item;
+        if (item && typeof item === 'object') {
+          const day = item.day || item.label || '';
+          const hours = item.hours || item.time || item.value || '';
+          return [day, hours].filter(Boolean).join(': ');
+        }
+        return '';
+      })
+      .filter(Boolean);
+  }
+  if (typeof workingHours === 'object') {
+    return Object.entries(workingHours)
+      .map(([k, v]) => {
+        const label = WEEKDAY_LABELS[k.toLowerCase()] || k;
+        const val = typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v ?? '');
+        return val ? `${label}: ${val}` : '';
+      })
+      .filter(Boolean);
+  }
+  return [];
+}
 
-  const idx = getStableIndex(place?.id, index) % ASSIGNABLE_CATEGORIES.length;
-  return ASSIGNABLE_CATEGORIES[idx];
+function formatCommentDate(isoString) {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('ru-RU', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(date);
+}
+
+function formatTimeHHMM(date) {
+  const h = String(date.getHours()).padStart(2, '0');
+  const m = String(date.getMinutes()).padStart(2, '0');
+  return `${h}:${m}`;
+}
+
+function capitalize(str) {
+  if (!str) return '';
+  return str.charAt(0).toUpperCase() + str.slice(1);
+}
+
+function adaptApiEventToUi(ev) {
+  if (!ev || !ev.id) return null;
+
+  const startDate = ev.startsAt ? new Date(ev.startsAt) : null;
+  const hasValidStart = Boolean(startDate && !Number.isNaN(startDate.getTime()));
+
+  const endDate = ev.endsAt ? new Date(ev.endsAt) : null;
+  const hasValidEnd = Boolean(endDate && !Number.isNaN(endDate.getTime()));
+
+  const dateStr = hasValidStart ? dateKey(startDate) : '';
+  const timeStr = hasValidStart ? formatTimeHHMM(startDate) : '';
+  const endTimeStr = hasValidEnd ? formatTimeHHMM(endDate) : '';
+
+  const slug = ev.categorySlug ? String(ev.categorySlug).toLowerCase() : null;
+  const slugLabel = slug ? (CATEGORY_LABELS[slug] || capitalize(slug)) : null;
+
+  return {
+    id: String(ev.id),
+    title: ev.title || 'Мероприятие',
+    shortDescription: ev.shortDescription ?? null,
+    description: ev.description || ev.shortDescription || '',
+    date: dateStr,
+    time: timeStr,
+    endTime: endTimeStr,
+    startsAt: ev.startsAt ?? null,
+    endsAt: ev.endsAt ?? null,
+    placeId: ev.placeId ?? null,
+    place: ev.placeId ? 'Площадка на карте' : '',
+    location: ev.hasCoords ? { lng: ev.lng, lat: ev.lat } : null,
+    lng: ev.lng,
+    lat: ev.lat,
+    hasCoords: ev.hasCoords,
+    categorySlug: slug,
+    tags: slugLabel ? [slugLabel] : ['Событие'],
+    yandexMapsUrl: ev.yandexMapsUrl || null,
+    ticketsUrl: ev.ticketsUrl || null,
+    price: ev.ticketsUrl ? 'по билетам' : '',
+    status: ev.status ?? null,
+  };
+}
+
+function buildEventView(event = null, bundle = null) {
+  const info = bundle?.info || null;
+  const mapObject = bundle?.mapObject || null;
+
+  const startDate = info?.startsAt ? new Date(info.startsAt) : null;
+  const hasValidStart = Boolean(startDate && !Number.isNaN(startDate.getTime()));
+  const endDate = info?.endsAt ? new Date(info.endsAt) : null;
+  const hasValidEnd = Boolean(endDate && !Number.isNaN(endDate.getTime()));
+
+  const evDate = hasValidStart ? dateKey(startDate) : (event?.date || '');
+  const evTime = hasValidStart ? formatTimeHHMM(startDate) : (event?.time || '');
+  const evEndTime = hasValidEnd ? formatTimeHHMM(endDate) : (event?.endTime || '');
+
+  const datePart = evDate ? formatDateRu(evDate) : '';
+  const timePart = evTime ? (evEndTime ? `${evTime}–${evEndTime}` : evTime) : '';
+  const venuePart = mapObject?.name || event?.place || '';
+  const addressPart = mapObject?.address || '';
+
+  const metaParts = [
+    [datePart, timePart].filter(Boolean).join(', '),
+    venuePart,
+    addressPart && addressPart !== venuePart ? addressPart : '',
+  ].filter(Boolean);
+
+  const lng = Number(mapObject?.lng ?? event?.location?.lng ?? event?.lng);
+  const lat = Number(mapObject?.lat ?? event?.location?.lat ?? event?.lat);
+  const hasCoords = Number.isFinite(lng) && Number.isFinite(lat);
+
+  const tagsFromBundle = Array.isArray(mapObject?.categories)
+    ? mapObject.categories.map((c) => c.name).filter(Boolean)
+    : [];
+
+  const tags =
+    tagsFromBundle.length > 0
+      ? tagsFromBundle.slice(0, 3)
+      : Array.isArray(event?.tags) && event.tags.length > 0
+        ? event.tags.slice(0, 2).map(capitalize)
+        : [];
+
+  const eventId = String(info?.id || event?.id || '');
+
+  return {
+    id: eventId,
+    title: info?.title || event?.title || '',
+    meta: metaParts.join(' · '),
+    shortDescription: info?.shortDescription || event?.shortDescription || info?.description || event?.description || '',
+    description: info?.description || info?.shortDescription || event?.description || '',
+    tags,
+    mapObject,
+    yandexMapsUrl: info?.yandexMapsUrl || mapObject?.yandexMapsUrl || event?.yandexMapsUrl || null,
+    ticketsUrl: info?.ticketsUrl || event?.ticketsUrl || null,
+    lng: hasCoords ? lng : null,
+    lat: hasCoords ? lat : null,
+  };
 }
 
 function matchesEventCategory(ev, categoryId, isFavorite) {
@@ -167,7 +281,9 @@ function matchesEventCategory(ev, categoryId, isFavorite) {
   if (!chip?.keywords) return true;
 
   const haystack = [
+    ev.categorySlug,
     ev.title,
+    ev.shortDescription,
     ev.description,
     ev.place,
     ...(Array.isArray(ev.tags) ? ev.tags : []),
@@ -199,20 +315,15 @@ function matchesEventDateFilter(ev, dateFilter) {
   return true;
 }
 
-function formatAfishaDate(dateKey, time) {
-  if (!dateKey) return time || '';
-  const [y, m, d] = dateKey.split('-').map(Number);
+function formatAfishaDate(dateStr, time) {
+  if (!dateStr) return time || '';
+  const [y, m, d] = dateStr.split('-').map(Number);
   const date = new Date(y, m - 1, d);
   const weekday = new Intl.DateTimeFormat('ru-RU', { weekday: 'short' }).format(date);
   const weekdayCap = weekday.charAt(0).toUpperCase() + weekday.slice(1);
   const month = new Intl.DateTimeFormat('ru-RU', { month: 'long' }).format(date);
   const monthCap = month.charAt(0).toUpperCase() + month.slice(1);
   return `${weekdayCap}, ${d} ${monthCap}${time ? ` · ${time}` : ''}`;
-}
-
-function capitalize(str) {
-  if (!str) return '';
-  return str.charAt(0).toUpperCase() + str.slice(1);
 }
 
 function getAdaptivePadding() {
@@ -271,116 +382,167 @@ export default function App() {
   const mapContainer = useRef(null);
   const mapRef = useRef(null);
   const markersRef = useRef({});
+  const eventMarkersRef = useRef({});
+  const eventsByIdRef = useRef({});
+
   const objectsAbortRef = useRef(null);
   const previewAbortRef = useRef(null);
-  const previewCacheRef = useRef(new Map());
-  const previewInFlightRef = useRef(new Set());
-  const usingFallbackRef = useRef(false);
+  const fullInfoAbortRef = useRef(null);
+  const mapEventsAbortRef = useRef(null);
+  const eventBundleAbortRef = useRef(null);
 
   const [isMapLoaded, setIsMapLoaded] = useState(false);
   const [isLoadingPlaces, setIsLoadingPlaces] = useState(false);
+  const [placesError, setPlacesError] = useState('');
+
+  const [isLoadingEvents, setIsLoadingEvents] = useState(false);
+  const [eventsError, setEventsError] = useState('');
+
   const [showDefaultMapIcons, setShowDefaultMapIcons] = useState(false);
+  const [showEventMarkers, setShowEventMarkers] = useState(true);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
 
   const [view, setView] = useState('feed'); // 'feed' | 'map' | 'calendar'
   const [mapCategory, setMapCategory] = useState('all');
   const [feedCategory, setFeedCategory] = useState('all');
-  const [feedDateFilter, setFeedDateFilter] = useState(null); // null | 'today' | 'weekend'
+  const [feedDateFilter, setFeedDateFilter] = useState(null);
 
   const [places, setPlaces] = useState([]);
-  const [previewsById, setPreviewsById] = useState({});
-  const [selectedPlaceKey, setSelectedPlaceKey] = useState(null);
-  const [customEventPlace, setCustomEventPlace] = useState(null);
+  const [rawApiEvents, setRawApiEvents] = useState([]);
+  const [mapEventPoints, setMapEventPoints] = useState([]);
+
+  // Выбранный элемент в боковой карточке (без кэша — перезапрашивается при каждом клике)
+  const [selectedTarget, setSelectedTarget] = useState(null);
+  // { kind: 'object', place } | { kind: 'event', eventId, initialEvent }
+
+  const [selectedPreview, setSelectedPreview] = useState(null);
   const [isLoadingPreview, setIsLoadingPreview] = useState(false);
+  const [previewError, setPreviewError] = useState('');
+
+  const [selectedEventBundle, setSelectedEventBundle] = useState(null);
+  const [isLoadingEventDetails, setIsLoadingEventDetails] = useState(false);
+  const [eventDetailsError, setEventDetailsError] = useState('');
+
   const [shareFeedback, setShareFeedback] = useState('');
+
+  // Большая модальная карточка полной информации
+  const [fullModal, setFullModal] = useState({
+    open: false,
+    kind: null, // 'object' | 'event'
+    target: null,
+    bundle: null,
+    loading: false,
+    error: '',
+  });
 
   const { toggleFavorite, isFavorite } = useFavorites();
 
-  // Обогащённые точки для карты
-  const enrichedPlaces = useMemo(() => {
-    const rawList = Array.isArray(places) ? places : [];
-    return rawList
-      .filter((p) => p && p.visible !== false)
-      .map((place, index) => {
-        const key = getPlaceKey(place);
-        const preview =
-          place.id !== undefined && place.id !== null ? previewsById[String(place.id)] : null;
+  // Нормализованные события для «Афиши» и «Календаря» (только с бэкенда)
+  const events = useMemo(() => {
+    return rawApiEvents.map(adaptApiEventToUi).filter(Boolean);
+  }, [rawApiEvents]);
 
-        const title = getRawPlaceTitle(place, preview) || `Точка #${place.id ?? index + 1}`;
-        const categoryId = resolvePlaceCategory(place, preview, index);
-        const categoryLabel = CATEGORY_LABELS[categoryId] || 'Место';
+  const eventsById = useMemo(() => {
+    const map = {};
+    events.forEach((ev) => {
+      if (ev?.id) map[String(ev.id)] = ev;
+    });
+    return map;
+  }, [events]);
 
-        const extraTags = [
-          ...(Array.isArray(place.tags) ? place.tags : []),
-          ...(Array.isArray(place.categories) ? place.categories : []),
-        ].filter((t) => t && t.toLowerCase() !== categoryLabel.toLowerCase());
+  useEffect(() => {
+    eventsByIdRef.current = eventsById;
+  }, [eventsById]);
 
-        return {
-          ...place,
-          _key: key,
-          _title: title,
-          _categoryId: categoryId,
-          _categoryLabel: categoryLabel,
-          _tags: [categoryLabel, ...extraTags].slice(0, 2),
-          _preview: preview,
-        };
-      });
-  }, [places, previewsById]);
+  // Загрузка списка событий для «Ленты (Афиши)» и «Календаря»
+  useEffect(() => {
+    const controller = new AbortController();
 
-  // Отфильтрованные точки карты
-  const visibleMapPlaces = useMemo(() => {
-    if (mapCategory === 'all') return enrichedPlaces;
-    if (mapCategory === 'favorites') {
-      return enrichedPlaces.filter((p) => isFavorite(p._key));
+    async function loadCityEvents() {
+      setIsLoadingEvents(true);
+      setEventsError('');
+      try {
+        const detailedEvents = await getEventsWithDetails({
+          limit: 100,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+
+        setRawApiEvents(Array.isArray(detailedEvents) ? detailedEvents : []);
+      } catch (err) {
+        if (isAbortError(err)) return;
+        console.error('Ошибка загрузки мероприятий:', err);
+        setRawApiEvents([]);
+        setEventsError(err.message || 'Не удалось загрузить мероприятия');
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingEvents(false);
+        }
+      }
     }
-    return enrichedPlaces.filter((p) => p._categoryId === mapCategory);
-  }, [enrichedPlaces, mapCategory, isFavorite]);
 
-  // Отфильтрованные мероприятия для экрана «Лента / Афиша»
+    loadCityEvents();
+    return () => controller.abort();
+  }, []);
+
+  const visibleMapPlaces = useMemo(() => {
+    if (mapCategory === 'favorites') {
+      return places.filter((p) => isFavorite(getPlaceKey(p)));
+    }
+    return places;
+  }, [places, mapCategory, isFavorite]);
+
   const visibleFeedEvents = useMemo(() => {
-    return (Array.isArray(eventsData) ? eventsData : [])
+    return events
       .filter((ev) => matchesEventDateFilter(ev, feedDateFilter))
       .filter((ev) => matchesEventCategory(ev, feedCategory, isFavorite));
-  }, [feedDateFilter, feedCategory, isFavorite]);
+  }, [events, feedDateFilter, feedCategory, isFavorite]);
 
-  const selectedPlace = useMemo(() => {
-    if (customEventPlace) return customEventPlace;
-    if (!selectedPlaceKey) return visibleMapPlaces[0] || null;
-    return (
-      visibleMapPlaces.find((p) => p._key === selectedPlaceKey) ||
-      enrichedPlaces.find((p) => p._key === selectedPlaceKey) ||
-      visibleMapPlaces[0] ||
-      null
-    );
-  }, [customEventPlace, selectedPlaceKey, visibleMapPlaces, enrichedPlaces]);
+  const calendarEvents = useMemo(() => {
+    return events.filter((ev) => Boolean(ev?.date));
+  }, [events]);
 
-  const fetchPlacePreview = useCallback(async (place) => {
-    if (!place || usingFallbackRef.current || place.id === undefined || place.id === null) {
-      setIsLoadingPreview(false);
-      return;
-    }
+  // Клик по синему кружочку объекта карты -> ВСЕГДА живой запрос /preview/
+  const selectPlace = useCallback(async (place, { fly = false, switchToMap = false } = {}) => {
+    if (!place?.id) return;
+    if (switchToMap) setView('map');
 
-    const idKey = String(place.id);
-    if (previewCacheRef.current.has(idKey)) {
-      setIsLoadingPreview(false);
-      return;
-    }
-
+    eventBundleAbortRef.current?.abort();
     previewAbortRef.current?.abort();
+
     const controller = new AbortController();
     previewAbortRef.current = controller;
 
+    setSelectedTarget({ kind: 'object', place });
+    setSelectedEventBundle(null);
+    setEventDetailsError('');
+    setIsLoadingEventDetails(false);
+
+    setSelectedPreview(null);
+    setPreviewError('');
     setIsLoadingPreview(true);
+
+    if (fly && mapRef.current) {
+      const coords = getPlaceCoords(place);
+      if (coords) {
+        mapRef.current.flyTo({
+          center: coords,
+          zoom: Math.max(mapRef.current.getZoom(), 14.2),
+          duration: 750,
+        });
+      }
+    }
+
     try {
       const preview = await getMapObjectPreview(place.id, {
         signal: controller.signal,
       });
-      if (controller.signal.aborted || !preview) return;
-      previewCacheRef.current.set(idKey, preview);
-      setPreviewsById((prev) => ({ ...prev, [idKey]: preview }));
+      if (controller.signal.aborted) return;
+      setSelectedPreview(preview);
     } catch (err) {
       if (isAbortError(err)) return;
-      console.error(`Не удалось загрузить превью объекта ${place.id}:`, err);
+      console.error(`Ошибка загрузки превью объекта ${place.id}:`, err);
+      setPreviewError(err.message || 'Не удалось загрузить превью объекта');
     } finally {
       if (!controller.signal.aborted) {
         setIsLoadingPreview(false);
@@ -388,81 +550,168 @@ export default function App() {
     }
   }, []);
 
-  // Автодогрузка названий из /preview, если /objects не отдал title
-  useEffect(() => {
-    if (usingFallbackRef.current || !Array.isArray(places) || places.length === 0) return;
+  // Клик по оранжевому кружочку или карточке события -> ВСЕГДА живой запрос /events/{id}/ + /map-objects/
+  const handleEventSelect = useCallback(async (eventOrPoint) => {
+    if (!eventOrPoint?.id) return;
 
-    const missingTitlePlaces = places.filter((p) => {
-      if (p?.id === undefined || p?.id === null) return false;
-      const idKey = String(p.id);
-      if (previewCacheRef.current.has(idKey) || previewInFlightRef.current.has(idKey)) {
-        return false;
-      }
-      return !getRawPlaceTitle(p);
-    });
+    const eventId = String(eventOrPoint.id);
+    const knownEvent = eventsByIdRef.current[eventId] || eventOrPoint;
 
-    if (missingTitlePlaces.length === 0) return;
+    previewAbortRef.current?.abort();
+    eventBundleAbortRef.current?.abort();
 
     const controller = new AbortController();
+    eventBundleAbortRef.current = controller;
 
-    missingTitlePlaces.forEach((place) => {
-      const idKey = String(place.id);
-      previewInFlightRef.current.add(idKey);
+    setView('map');
+    setSelectedTarget({ kind: 'event', eventId, initialEvent: knownEvent });
+    setSelectedPreview(null);
+    setPreviewError('');
+    setIsLoadingPreview(false);
 
-      getMapObjectPreview(place.id, { signal: controller.signal })
-        .then((preview) => {
-          if (controller.signal.aborted || !preview) return;
-          previewCacheRef.current.set(idKey, preview);
-          setPreviewsById((prev) => ({ ...prev, [idKey]: preview }));
-        })
-        .catch((err) => {
-          if (!isAbortError(err)) {
-            console.error(`Не удалось подгрузить название объекта ${place.id}:`, err);
-          }
-        })
-        .finally(() => {
-          previewInFlightRef.current.delete(idKey);
+    setSelectedEventBundle(null);
+    setEventDetailsError('');
+    setIsLoadingEventDetails(true);
+
+    const flyToCoords = (lng, lat) => {
+      if (!Number.isFinite(lng) || !Number.isFinite(lat)) return;
+      requestAnimationFrame(() => {
+        mapRef.current?.resize();
+        mapRef.current?.flyTo({
+          center: [lng, lat],
+          zoom: Math.max(mapRef.current.getZoom(), 14.5),
+          duration: 800,
         });
-    });
+      });
+    };
 
-    return () => controller.abort();
-  }, [places]);
+    const initialCoords = getPlaceCoords(knownEvent);
+    if (initialCoords) {
+      flyToCoords(initialCoords[0], initialCoords[1]);
+    } else {
+      requestAnimationFrame(() => mapRef.current?.resize());
+    }
 
-  const selectPlace = useCallback(
-    (place, { fly = false, switchToMap = false } = {}) => {
-      if (!place) return;
-      if (switchToMap) setView('map');
+    try {
+      const bundle = await getEventBundle(eventId, {
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
 
-      setCustomEventPlace(null);
-      setSelectedPlaceKey(place._key || getPlaceKey(place));
-      fetchPlacePreview(place);
+      setSelectedEventBundle(bundle);
 
-      if (fly && mapRef.current) {
-        const coords = getPlaceCoords(place);
-        if (coords) {
-          mapRef.current.flyTo({
-            center: coords,
-            zoom: Math.max(mapRef.current.getZoom(), 14.2),
-            duration: 750,
-          });
-        }
+      if (!initialCoords && bundle.mapObject?.hasCoords) {
+        flyToCoords(bundle.mapObject.lng, bundle.mapObject.lat);
       }
-    },
-    [fetchPlacePreview]
-  );
+    } catch (err) {
+      if (isAbortError(err)) return;
+      console.error(`Ошибка загрузки мероприятия ${eventId}:`, err);
+      setEventDetailsError(err.message || 'Не удалось загрузить информацию о мероприятии');
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsLoadingEventDetails(false);
+      }
+    }
+  }, []);
 
-  useEffect(() => {
-    setCustomEventPlace(null);
-    if (visibleMapPlaces.length === 0) {
-      setSelectedPlaceKey(null);
+  // Клик по кнопке «Полная информация» -> ВСЕГДА живой запрос на бэкенд
+  const handleOpenFullInfo = useCallback(async () => {
+    if (!selectedTarget) return;
+
+    fullInfoAbortRef.current?.abort();
+    const controller = new AbortController();
+    fullInfoAbortRef.current = controller;
+
+    if (selectedTarget.kind === 'object') {
+      const { place } = selectedTarget;
+      setFullModal({
+        open: true,
+        kind: 'object',
+        target: place,
+        bundle: null,
+        loading: true,
+        error: '',
+      });
+
+      try {
+        const bundle = await getMapObjectBundle(place.id, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+
+        setFullModal((prev) => ({
+          ...prev,
+          bundle,
+          loading: false,
+          error: '',
+        }));
+      } catch (err) {
+        if (isAbortError(err)) return;
+        console.error(`Ошибка загрузки полной информации объекта ${place.id}:`, err);
+        setFullModal((prev) => ({
+          ...prev,
+          loading: false,
+          error: err.message || 'Не удалось загрузить полную информацию об объекте.',
+        }));
+      }
       return;
     }
-    const stillVisible = visibleMapPlaces.some((p) => p._key === selectedPlaceKey);
-    if (!stillVisible) {
-      setSelectedPlaceKey(visibleMapPlaces[0]._key);
-      fetchPlacePreview(visibleMapPlaces[0]);
+
+    if (selectedTarget.kind === 'event') {
+      const { eventId, initialEvent } = selectedTarget;
+      setFullModal({
+        open: true,
+        kind: 'event',
+        target: initialEvent,
+        bundle: null,
+        loading: true,
+        error: '',
+      });
+
+      try {
+        const bundle = await getEventBundle(eventId, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+
+        setFullModal((prev) => ({
+          ...prev,
+          bundle,
+          loading: false,
+          error: '',
+        }));
+      } catch (err) {
+        if (isAbortError(err)) return;
+        console.error(`Ошибка загрузки полной информации события ${eventId}:`, err);
+        setFullModal((prev) => ({
+          ...prev,
+          loading: false,
+          error: err.message || 'Не удалось загрузить информацию о мероприятии.',
+        }));
+      }
     }
-  }, [mapCategory, visibleMapPlaces, selectedPlaceKey, fetchPlacePreview]);
+  }, [selectedTarget]);
+
+  const handleCloseFullModal = useCallback(() => {
+    fullInfoAbortRef.current?.abort();
+    setFullModal({
+      open: false,
+      kind: null,
+      target: null,
+      bundle: null,
+      loading: false,
+      error: '',
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!fullModal.open) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') handleCloseFullModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fullModal.open, handleCloseFullModal]);
 
   // 1. Инициализация карты MapLibre
   useEffect(() => {
@@ -490,21 +739,21 @@ export default function App() {
       objectsAbortRef.current = controller;
 
       setIsLoadingPlaces(true);
+      setPlacesError('');
       try {
         const list = await getMapObjects({
           bounds,
-          filters: { limit: 10 },
+          filters: { limit: 200 },
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
 
-        usingFallbackRef.current = false;
         setPlaces(Array.isArray(list) ? list : []);
       } catch (err) {
         if (isAbortError(err)) return;
-        console.error('Не удалось загрузить объекты с бэкенда, используем локальный JSON:', err);
-        usingFallbackRef.current = true;
-        setPlaces(fallbackPlacesData);
+        console.error('Ошибка загрузки объектов карты:', err);
+        setPlaces([]);
+        setPlacesError(err.message || 'Не удалось загрузить объекты карты');
       } finally {
         if (!controller.signal.aborted) {
           setIsLoadingPlaces(false);
@@ -512,10 +761,35 @@ export default function App() {
       }
     };
 
+    const loadMapEvents = async (bounds, zoom) => {
+      mapEventsAbortRef.current?.abort();
+      const controller = new AbortController();
+      mapEventsAbortRef.current = controller;
+
+      try {
+        const points = await getEvents({
+          bounds,
+          zoom,
+          limit: 200,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+
+        setMapEventPoints(points.filter((ev) => ev.hasCoords));
+      } catch (err) {
+        if (isAbortError(err)) return;
+        console.error('Ошибка загрузки маркеров мероприятий для карты:', err);
+        setMapEventPoints([]);
+      }
+    };
+
     const handleMapMoveEnd = () => {
       clearTimeout(moveDebounceTimer);
       moveDebounceTimer = setTimeout(() => {
-        loadObjects(map.getBounds());
+        const currentBounds = map.getBounds();
+        const currentZoom = map.getZoom();
+        loadObjects(currentBounds);
+        loadMapEvents(currentBounds, currentZoom);
       }, MOVE_DEBOUNCE_MS);
     };
 
@@ -534,7 +808,7 @@ export default function App() {
           map.setLayoutProperty(
             layer.id,
             'visibility',
-            showDefaultMapIcons ? 'visible' : 'none'
+            showDefaultMapIcons ? 'visible' : 'none',
           );
           return;
         }
@@ -646,7 +920,10 @@ export default function App() {
       });
 
       setIsMapLoaded(true);
-      loadObjects(map.getBounds());
+      const initialBounds = map.getBounds();
+      const initialZoom = map.getZoom();
+      loadObjects(initialBounds);
+      loadMapEvents(initialBounds, initialZoom);
       map.on('moveend', handleMapMoveEnd);
     });
 
@@ -661,8 +938,16 @@ export default function App() {
       map.off('moveend', handleMapMoveEnd);
       objectsAbortRef.current?.abort();
       previewAbortRef.current?.abort();
+      fullInfoAbortRef.current?.abort();
+      mapEventsAbortRef.current?.abort();
+      eventBundleAbortRef.current?.abort();
+
       Object.values(markersRef.current).forEach(({ marker }) => marker.remove());
       markersRef.current = {};
+
+      Object.values(eventMarkersRef.current).forEach(({ marker }) => marker.remove());
+      eventMarkersRef.current = {};
+
       map.remove();
       mapRef.current = null;
       setIsMapLoaded(false);
@@ -677,13 +962,13 @@ export default function App() {
     }
   }, [view]);
 
-  // 2. Синхронизация неплавающих маркеров
+  // 2. Синхронизация кружочков ОБЪЕКТОВ КАРТЫ (синие)
   useEffect(() => {
     const map = mapRef.current;
     if (!isMapLoaded || !map) return;
 
     const validPlaces = visibleMapPlaces.filter((place) => Boolean(getPlaceCoords(place)));
-    const nextKeys = new Set(validPlaces.map((p) => p._key));
+    const nextKeys = new Set(validPlaces.map(getPlaceKey));
 
     Object.entries(markersRef.current).forEach(([key, entry]) => {
       if (!nextKeys.has(key)) {
@@ -693,15 +978,11 @@ export default function App() {
     });
 
     validPlaces.forEach((place) => {
-      const key = place._key;
+      const key = getPlaceKey(place);
       const existing = markersRef.current[key];
 
       if (existing) {
         existing.place = place;
-        if (existing.titleEl.textContent !== place._title) {
-          existing.titleEl.textContent = place._title;
-          existing.pillEl.setAttribute('aria-label', place._title);
-        }
         return;
       }
 
@@ -709,28 +990,23 @@ export default function App() {
       if (!coords) return;
 
       const anchorEl = document.createElement('div');
-      anchorEl.className = 'map-marker-anchor';
+      anchorEl.className = 'map-dot-anchor';
 
-      const pillEl = document.createElement('button');
-      pillEl.type = 'button';
-      pillEl.className = 'map-pill-marker';
-      pillEl.setAttribute('aria-label', place._title);
+      const dotEl = document.createElement('button');
+      dotEl.type = 'button';
+      dotEl.className = 'map-dot-marker map-dot-marker--object';
+      dotEl.setAttribute('aria-label', place.name || 'Объект карты');
 
-      const titleEl = document.createElement('span');
-      titleEl.className = 'map-pill-marker__title';
-      titleEl.textContent = place._title;
+      anchorEl.appendChild(dotEl);
 
-      pillEl.appendChild(titleEl);
-      anchorEl.appendChild(pillEl);
+      const entry = { anchorEl, dotEl, place, marker: null };
 
-      const entry = { anchorEl, pillEl, titleEl, place, marker: null };
-
-      pillEl.addEventListener('click', (e) => {
+      dotEl.addEventListener('click', (e) => {
         e.stopPropagation();
         selectPlace(entry.place, { fly: true });
       });
 
-      const marker = new maplibregl.Marker({ element: anchorEl, anchor: 'bottom' })
+      const marker = new maplibregl.Marker({ element: anchorEl, anchor: 'center' })
         .setLngLat(coords)
         .addTo(map);
 
@@ -739,15 +1015,101 @@ export default function App() {
     });
   }, [visibleMapPlaces, isMapLoaded, selectPlace]);
 
-  // 3. Подсветка активного маркера
+  // 3. Синхронизация кружочков СОБЫТИЙ (оранжевые)
   useEffect(() => {
-    const activeKey = selectedPlace ? selectedPlace._key || getPlaceKey(selectedPlace) : null;
-    Object.entries(markersRef.current).forEach(([key, { anchorEl, pillEl }]) => {
-      const isActive = key === activeKey;
-      pillEl.classList.toggle('map-pill-marker--active', isActive);
-      anchorEl.style.zIndex = isActive ? '20' : '1';
+    const map = mapRef.current;
+    if (!isMapLoaded || !map) return;
+
+    const visibleEventPoints = showEventMarkers
+      ? mapEventPoints.filter((pt) => {
+          if (!pt.hasCoords) return false;
+          const known = eventsById[pt.id];
+          if (mapCategory === 'all') return true;
+          if (mapCategory === 'favorites') return isFavorite(pt.id);
+          return matchesEventCategory(
+            known || { id: pt.id, categorySlug: pt.categorySlug, tags: [] },
+            mapCategory,
+            isFavorite,
+          );
+        })
+      : [];
+
+    const nextKeys = new Set(visibleEventPoints.map((pt) => `event-${pt.id}`));
+
+    Object.entries(eventMarkersRef.current).forEach(([key, entry]) => {
+      if (!nextKeys.has(key)) {
+        entry.marker.remove();
+        delete eventMarkersRef.current[key];
+      }
     });
-  }, [selectedPlace, visibleMapPlaces]);
+
+    visibleEventPoints.forEach((point) => {
+      const key = `event-${point.id}`;
+      const knownEvent = eventsById[point.id];
+      const label = knownEvent?.title || 'Событие';
+
+      const existing = eventMarkersRef.current[key];
+      if (existing) {
+        existing.point = point;
+        existing.dotEl.setAttribute('aria-label', label);
+        existing.dotEl.setAttribute('title', label);
+        return;
+      }
+
+      const anchorEl = document.createElement('div');
+      anchorEl.className = 'map-dot-anchor';
+
+      const dotEl = document.createElement('button');
+      dotEl.type = 'button';
+      dotEl.className = 'map-dot-marker map-dot-marker--event';
+      dotEl.setAttribute('aria-label', label);
+      dotEl.setAttribute('title', label);
+
+      anchorEl.appendChild(dotEl);
+
+      const entry = { anchorEl, dotEl, point, marker: null };
+
+      dotEl.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleEventSelect(entry.point);
+      });
+
+      const marker = new maplibregl.Marker({ element: anchorEl, anchor: 'center' })
+        .setLngLat([point.lng, point.lat])
+        .addTo(map);
+
+      entry.marker = marker;
+      eventMarkersRef.current[key] = entry;
+    });
+  }, [
+    mapEventPoints,
+    showEventMarkers,
+    mapCategory,
+    eventsById,
+    isMapLoaded,
+    isFavorite,
+    handleEventSelect,
+  ]);
+
+  // 4. Подсветка активного кружочка
+  useEffect(() => {
+    const activeObjectKey =
+      selectedTarget?.kind === 'object' ? getPlaceKey(selectedTarget.place) : null;
+    const activeEventKey =
+      selectedTarget?.kind === 'event' ? `event-${selectedTarget.eventId}` : null;
+
+    Object.entries(markersRef.current).forEach(([key, { anchorEl, dotEl }]) => {
+      const isActive = key === activeObjectKey;
+      dotEl.classList.toggle('map-dot-marker--active', isActive);
+      anchorEl.style.zIndex = isActive ? '25' : '2';
+    });
+
+    Object.entries(eventMarkersRef.current).forEach(([key, { anchorEl, dotEl }]) => {
+      const isActive = key === activeEventKey;
+      dotEl.classList.toggle('map-dot-marker--active', isActive);
+      anchorEl.style.zIndex = isActive ? '30' : '5';
+    });
+  }, [selectedTarget, visibleMapPlaces, mapEventPoints]);
 
   const toggleMapPoi = () => {
     const next = !showDefaultMapIcons;
@@ -777,43 +1139,13 @@ export default function App() {
     });
   };
 
-  const handleEventSelect = (event) => {
-    const lng = Number(event.location?.lng ?? event.lng);
-    const lat = Number(event.location?.lat ?? event.lat);
-
-    const syntheticPlace = {
-      id: `event-${event.id ?? event.title}`,
-      _key: `event-${event.id ?? event.title}`,
-      _title: event.title,
-      _tags:
-        Array.isArray(event.tags) && event.tags.length > 0
-          ? event.tags.slice(0, 2).map(capitalize)
-          : ['Событие'],
-      address: `${formatDateRu(event.date)}, ${event.time} · ${event.place}${event.price ? ` · ${event.price}` : ''}`,
-      description: event.description || '',
-      lng,
-      lat,
-    };
-
-    setView('map');
-    setCustomEventPlace(syntheticPlace);
-
-    requestAnimationFrame(() => {
-      mapRef.current?.resize();
-      if (mapRef.current && Number.isFinite(lng) && Number.isFinite(lat)) {
-        mapRef.current.flyTo({ center: [lng, lat], zoom: 14.5, duration: 800 });
-      }
-    });
-  };
-
-  const handleSharePlace = async (place) => {
-    if (!place) return;
-    const title = place._title || getRawPlaceTitle(place);
-    const shareText = `${title} — Обнинск ближе`;
+  const handleShare = async (title) => {
+    const label = title || 'Обнинск ближе';
+    const shareText = `${label} — Обнинск ближе`;
 
     try {
       if (navigator.share) {
-        await navigator.share({ title, text: shareText, url: window.location.href });
+        await navigator.share({ title: label, text: shareText, url: window.location.href });
       } else if (navigator.clipboard) {
         await navigator.clipboard.writeText(`${shareText} (${window.location.href})`);
         setShareFeedback('Скопировано');
@@ -824,39 +1156,84 @@ export default function App() {
     }
   };
 
-  const handleOpenRoute = (place) => {
-    const coords = getPlaceCoords(place);
+  const handleOpenRoute = ({ yandexMapsUrl, coords }) => {
+    if (yandexMapsUrl) {
+      window.open(yandexMapsUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
     if (!coords) return;
     const [lng, lat] = coords;
     window.open(
       `https://yandex.ru/maps/?rtext=~${lat},${lng}&rtt=auto`,
       '_blank',
-      'noopener,noreferrer'
+      'noopener,noreferrer',
     );
   };
 
-  const mapCategoryCounts = useMemo(() => {
-    const counts = { all: enrichedPlaces.length, favorites: 0 };
-    ASSIGNABLE_CATEGORIES.forEach((id) => {
-      counts[id] = 0;
-    });
-    enrichedPlaces.forEach((p) => {
-      if (counts[p._categoryId] !== undefined) counts[p._categoryId] += 1;
-      if (isFavorite(p._key)) counts.favorites += 1;
-    });
-    return counts;
-  }, [enrichedPlaces, isFavorite]);
+  // Сборка данных для боковой карточки
+  const isEventSelected = selectedTarget?.kind === 'event';
+  const isObjectSelected = selectedTarget?.kind === 'object';
 
-  const activePreview = selectedPlace?._preview || null;
-  const detailTitle = selectedPlace?._title || 'Без названия';
-  const detailAddress = activePreview?.address || selectedPlace?.address || 'Обнинск';
-  const detailDescription =
-    activePreview?.description ||
-    selectedPlace?.description ||
-    'Подробности и расписание уточняйте у организатора.';
-  const detailRating = activePreview?.rating ?? selectedPlace?.rating;
-  const detailTags = selectedPlace?._tags || ['Место'];
-  const detailKey = selectedPlace?._key || '';
+  const eventSidebarView = isEventSelected
+    ? buildEventView(selectedTarget.initialEvent, selectedEventBundle)
+    : null;
+
+  const sidebarTitle = isEventSelected
+    ? eventSidebarView?.title || (isLoadingEventDetails ? 'Загружаем...' : 'Мероприятие')
+    : selectedPreview?.name || (isLoadingPreview ? 'Загружаем...' : 'Объект карты');
+
+  const sidebarMeta = isEventSelected
+    ? eventSidebarView?.meta || ''
+    : selectedPreview?.address || '';
+
+  const sidebarShortDesc = isEventSelected
+    ? eventSidebarView?.shortDescription || ''
+    : selectedPreview?.shortDescription || '';
+
+  const sidebarPreviewImg = isObjectSelected && selectedPreview?.imageUrl
+    ? resolveImageUrl(selectedPreview.imageUrl)
+    : '';
+
+  const sidebarTags = isEventSelected
+    ? eventSidebarView?.tags || []
+    : Array.isArray(selectedPreview?.categories)
+      ? selectedPreview.categories.map((c) => c.name).filter(Boolean)
+      : [];
+
+  const sidebarFavKey = isEventSelected
+    ? selectedTarget.eventId
+    : isObjectSelected
+      ? getPlaceKey(selectedTarget.place)
+      : '';
+
+  const sidebarYandexUrl = isEventSelected
+    ? eventSidebarView?.yandexMapsUrl
+    : selectedPreview?.yandexMapsUrl || null;
+
+  const sidebarCoords = isEventSelected
+    ? (eventSidebarView?.lng !== null && eventSidebarView?.lat !== null
+        ? [eventSidebarView.lng, eventSidebarView.lat]
+        : null)
+    : isObjectSelected
+      ? getPlaceCoords(selectedTarget.place)
+      : null;
+
+  const sidebarTicketsUrl = isEventSelected ? eventSidebarView?.ticketsUrl : null;
+  const sidebarLoading = isEventSelected ? isLoadingEventDetails : isLoadingPreview;
+  const sidebarError = isEventSelected ? eventDetailsError : previewError;
+
+  // Данные для большой модальной карточки
+  const modalObjectInfo = fullModal.kind === 'object' ? fullModal.bundle?.info || null : null;
+  const modalComments = fullModal.kind === 'object' ? fullModal.bundle?.comments || [] : [];
+  const modalEvents = fullModal.kind === 'object' ? fullModal.bundle?.events || [] : [];
+  const modalWorkingHours = formatWorkingHours(modalObjectInfo?.workingHours);
+  const modalImages = Array.isArray(modalObjectInfo?.images)
+    ? modalObjectInfo.images.map((img) => ({ ...img, url: resolveImageUrl(img.storagePath) }))
+    : [];
+
+  const modalEventView = fullModal.kind === 'event'
+    ? buildEventView(fullModal.target, fullModal.bundle)
+    : null;
 
   return (
     <div className="page-shell">
@@ -865,9 +1242,7 @@ export default function App() {
         <button
           type="button"
           className="brand-pill"
-          onClick={() => {
-            setView('feed');
-          }}
+          onClick={() => setView('feed')}
         >
           ОБНИНСК БЛИЖЕ
         </button>
@@ -910,31 +1285,27 @@ export default function App() {
             </h1>
             <p className="page-subtitle">
               <span className="title-desktop">
-                Найди место для занятия или посмотри, где проходит событие.
+                Нажмите на кружочек на карте, чтобы увидеть краткое описание места или события.
               </span>
               <span className="title-mobile">
-                Точки для спорта, хобби и отдыха с детьми.
+                Нажмите на точку на карте для просмотра описания.
               </span>
             </p>
           </div>
 
-          <div className="chips-scroll" role="tablist" aria-label="Категории мест">
-            {CATEGORY_CHIPS.map((chip) => {
-              const count = mapCategoryCounts[chip.id] ?? 0;
-              return (
-                <button
-                  key={chip.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={mapCategory === chip.id}
-                  className={`pill-chip ${mapCategory === chip.id ? 'pill-chip--blue' : ''}`}
-                  onClick={() => setMapCategory(chip.id)}
-                >
-                  {chip.label}
-                  {count > 0 && <span className="pill-chip__count">{count}</span>}
-                </button>
-              );
-            })}
+          <div className="chips-scroll" role="tablist" aria-label="Фильтры карты">
+            {CATEGORY_CHIPS.map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                role="tab"
+                aria-selected={mapCategory === chip.id}
+                className={`pill-chip ${mapCategory === chip.id ? 'pill-chip--blue' : ''}`}
+                onClick={() => setMapCategory(chip.id)}
+              >
+                {chip.label}
+              </button>
+            ))}
           </div>
 
           <div className="map-layout">
@@ -952,6 +1323,13 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  className={`map-badge-btn ${showEventMarkers ? 'map-badge-btn--active' : ''}`}
+                  onClick={() => setShowEventMarkers((prev) => !prev)}
+                >
+                  {showEventMarkers ? 'События: вкл' : 'События: выкл'}
+                </button>
+                <button
+                  type="button"
                   className={`map-badge-btn ${showDefaultMapIcons ? 'map-badge-btn--active' : ''}`}
                   onClick={toggleMapPoi}
                 >
@@ -959,8 +1337,23 @@ export default function App() {
                 </button>
               </div>
 
+              <div className="map-legend" aria-label="Обозначения на карте">
+                <span className="map-legend__item">
+                  <span className="map-legend__dot map-legend__dot--object" />
+                  Объекты
+                </span>
+                <span className="map-legend__item">
+                  <span className="map-legend__dot map-legend__dot--event" />
+                  События
+                </span>
+              </div>
+
               {isLoadingPlaces && (
                 <div className="map-loading-pill">Обновляем точки...</div>
+              )}
+
+              {placesError && !isLoadingPlaces && (
+                <div className="map-error-pill">{placesError}</div>
               )}
 
               <div className="map-zoom-controls">
@@ -985,15 +1378,19 @@ export default function App() {
 
             <aside className="map-sidebar">
               <article className="detail-card">
-                {selectedPlace ? (
+                {selectedTarget ? (
                   <>
                     <div className="detail-card__top">
                       <div className="detail-card__tags">
-                        {detailTags.map((tag, idx) => (
-                          <span
-                            key={`${tag}-${idx}`}
-                            className={`small-pill ${idx === 0 ? 'small-pill--blue' : ''}`}
-                          >
+                        <span
+                          className={`small-pill ${
+                            isEventSelected ? 'small-pill--event' : 'small-pill--blue'
+                          }`}
+                        >
+                          {isEventSelected ? 'Событие' : 'Объект'}
+                        </span>
+                        {sidebarTags.map((tag, idx) => (
+                          <span key={`${tag}-${idx}`} className="small-pill">
                             {tag}
                           </span>
                         ))}
@@ -1001,8 +1398,8 @@ export default function App() {
 
                       <button
                         type="button"
-                        className={`fav-icon-btn ${isFavorite(detailKey) ? 'fav-icon-btn--active' : ''}`}
-                        onClick={() => toggleFavorite(detailKey)}
+                        className={`fav-icon-btn ${isFavorite(sidebarFavKey) ? 'fav-icon-btn--active' : ''}`}
+                        onClick={() => toggleFavorite(sidebarFavKey)}
                         aria-label="Добавить в избранное"
                         title="В избранное"
                       >
@@ -1010,41 +1407,88 @@ export default function App() {
                       </button>
                     </div>
 
-                    <h2 className="detail-card__title">{detailTitle}</h2>
-                    <p className="detail-card__meta">
-                      {detailAddress}
-                      {detailRating !== null && detailRating !== undefined
-                        ? ` · ★ ${detailRating}`
-                        : ''}
-                    </p>
+                    {sidebarPreviewImg && (
+                      <div className="detail-card__preview-img-wrap">
+                        <img
+                          src={sidebarPreviewImg}
+                          alt={sidebarTitle}
+                          className="detail-card__preview-img"
+                          onError={(e) => {
+                            e.currentTarget.parentElement.style.display = 'none';
+                          }}
+                        />
+                      </div>
+                    )}
 
-                    <p className="detail-card__desc">
-                      {isLoadingPreview ? 'Загружаем описание...' : detailDescription}
-                    </p>
+                    <h2 className="detail-card__title">{sidebarTitle}</h2>
+
+                    {sidebarMeta && <p className="detail-card__meta">{sidebarMeta}</p>}
+
+                    {sidebarLoading ? (
+                      <p className="detail-card__desc">Загружаем данные...</p>
+                    ) : sidebarError ? (
+                      <p className="detail-card__error">{sidebarError}</p>
+                    ) : sidebarShortDesc ? (
+                      <p className="detail-card__desc">{sidebarShortDesc}</p>
+                    ) : null}
 
                     <div className="detail-card__actions">
                       <button
                         type="button"
-                        className="action-btn action-btn--dark"
-                        onClick={() => handleOpenRoute(selectedPlace)}
+                        className="action-btn action-btn--blue"
+                        onClick={handleOpenFullInfo}
                       >
-                        Маршрут
+                        Полная информация
                       </button>
+                      {(sidebarYandexUrl || sidebarCoords) && (
+                        <button
+                          type="button"
+                          className="action-btn action-btn--dark"
+                          onClick={() =>
+                            handleOpenRoute({
+                              yandexMapsUrl: sidebarYandexUrl,
+                              coords: sidebarCoords,
+                            })
+                          }
+                        >
+                          Маршрут
+                        </button>
+                      )}
+                      {sidebarTicketsUrl && (
+                        <a
+                          href={sidebarTicketsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="action-btn action-btn--outline"
+                        >
+                          Билеты
+                        </a>
+                      )}
                       <button
                         type="button"
                         className="action-btn action-btn--outline"
-                        onClick={() => handleSharePlace(selectedPlace)}
+                        onClick={() => handleShare(sidebarTitle)}
                       >
                         {shareFeedback || 'Поделиться'}
                       </button>
                     </div>
                   </>
                 ) : (
-                  <p className="detail-card__empty">
-                    {isLoadingPlaces
-                      ? 'Загружаем точки Обнинска...'
-                      : 'В этой категории пока нет точек. Попробуйте переключить вкладку.'}
-                  </p>
+                  <div className="detail-card__empty">
+                    <p>
+                      {isLoadingPlaces
+                        ? 'Загружаем точки Обнинска...'
+                        : 'Нажмите на любой кружочек на карте, чтобы посмотреть краткое описание.'}
+                    </p>
+                    <div className="detail-card__legend-hint">
+                      <span>
+                        <i className="map-legend__dot map-legend__dot--object" /> Синие — объекты карты
+                      </span>
+                      <span>
+                        <i className="map-legend__dot map-legend__dot--event" /> Оранжевые — события
+                      </span>
+                    </div>
+                  </div>
                 )}
               </article>
 
@@ -1072,7 +1516,6 @@ export default function App() {
               </p>
             </div>
 
-            {/* Ряд фильтров по дате */}
             <div className="chips-scroll">
               {FEED_DATE_CHIPS.map((chip) => {
                 const isActive = feedDateFilter === chip.id;
@@ -1095,7 +1538,6 @@ export default function App() {
               })}
             </div>
 
-            {/* Ряд фильтров по категориям */}
             <div className="chips-scroll">
               {CATEGORY_CHIPS.map((chip) => (
                 <button
@@ -1109,7 +1551,6 @@ export default function App() {
               ))}
             </div>
 
-            {/* Двухколоночный баннер «Выходные в Белкино» + фото пруда */}
             <div className="hero-split">
               <div className="hero-feature-card">
                 <div className="hero-feature-card__body">
@@ -1140,16 +1581,19 @@ export default function App() {
                   />
                 ) : (
                   <div className="hero-photo-card__fallback">
-                    <span>Положите картинку в public/belkino-hero.jpg</span>
+                    <span>Белкинский парк</span>
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Секция «Афиша» */}
             <h2 className="section-heading">Афиша</h2>
 
-            {visibleFeedEvents.length === 0 ? (
+            {isLoadingEvents ? (
+              <p className="empty-state">Загружаем мероприятия...</p>
+            ) : eventsError ? (
+              <p className="empty-state detail-card__error">{eventsError}</p>
+            ) : visibleFeedEvents.length === 0 ? (
               <p className="empty-state">
                 {feedCategory === 'favorites'
                   ? 'В избранном пока пусто — нажмите ★ на любой карточке.'
@@ -1180,8 +1624,7 @@ export default function App() {
 
                       <div className="afisha-card__bottom">
                         <p className="afisha-card__meta">
-                          {ev.place}
-                          {ev.price ? ` · ${ev.price}` : ''}
+                          {[ev.place, ev.price].filter(Boolean).join(' · ')}
                         </p>
                         <div className="afisha-card__actions">
                           <button
@@ -1219,8 +1662,10 @@ export default function App() {
               </p>
             </div>
 
+            {eventsError && <p className="empty-state detail-card__error">{eventsError}</p>}
+
             <CalendarView
-              events={eventsData}
+              events={calendarEvents}
               onSelectEvent={handleEventSelect}
               isFavorite={isFavorite}
               onToggleFavorite={toggleFavorite}
@@ -1228,6 +1673,253 @@ export default function App() {
           </section>
         )}
       </main>
+
+      {/* ================= БОЛЬШАЯ КАРТОЧКА ПОЛНОЙ ИНФОРМАЦИИ ================= */}
+      {fullModal.open && (
+        <div
+          className="full-card-backdrop"
+          role="dialog"
+          aria-modal="true"
+          onClick={handleCloseFullModal}
+        >
+          <article
+            className="full-card-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="full-card-modal__header">
+              <div className="detail-card__tags">
+                <span
+                  className={`small-pill ${
+                    fullModal.kind === 'event' ? 'small-pill--event' : 'small-pill--blue'
+                  }`}
+                >
+                  {fullModal.kind === 'event' ? 'Событие' : 'Объект карты'}
+                </span>
+                {(fullModal.kind === 'object'
+                  ? (modalObjectInfo?.categories || []).map((c) => c.name)
+                  : modalEventView?.tags || []
+                ).map((tag, idx) => (
+                  <span key={`${tag}-${idx}`} className="small-pill">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                className="full-card-modal__close"
+                onClick={handleCloseFullModal}
+                aria-label="Закрыть"
+              >
+                ✕
+              </button>
+            </div>
+
+            {fullModal.loading ? (
+              <div className="full-card-modal__loading">
+                Загружаем полную информацию...
+              </div>
+            ) : fullModal.error ? (
+              <div className="full-card-modal__error">{fullModal.error}</div>
+            ) : fullModal.kind === 'event' && modalEventView ? (
+              <div className="full-card-modal__body">
+                <h2 className="full-card-modal__title">{modalEventView.title}</h2>
+                {modalEventView.meta && (
+                  <p className="full-card-modal__meta">{modalEventView.meta}</p>
+                )}
+
+                {modalEventView.description && (
+                  <div className="full-card-section">
+                    <h3>О мероприятии</h3>
+                    <p>{modalEventView.description}</p>
+                  </div>
+                )}
+
+                {modalEventView.mapObject && (
+                  <div className="full-card-section">
+                    <h3>Площадка проведения</h3>
+                    <p>
+                      <strong>{modalEventView.mapObject.name}</strong>
+                      {modalEventView.mapObject.address
+                        ? ` — ${modalEventView.mapObject.address}`
+                        : ''}
+                    </p>
+                  </div>
+                )}
+
+                <div className="full-card-modal__actions">
+                  {(modalEventView.yandexMapsUrl ||
+                    (modalEventView.lng !== null && modalEventView.lat !== null)) && (
+                    <button
+                      type="button"
+                      className="action-btn action-btn--dark"
+                      onClick={() =>
+                        handleOpenRoute({
+                          yandexMapsUrl: modalEventView.yandexMapsUrl,
+                          coords:
+                            modalEventView.lng !== null && modalEventView.lat !== null
+                              ? [modalEventView.lng, modalEventView.lat]
+                              : null,
+                        })
+                      }
+                    >
+                      Открыть на Яндекс.Картах
+                    </button>
+                  )}
+                  {modalEventView.ticketsUrl && (
+                    <a
+                      href={modalEventView.ticketsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="action-btn action-btn--blue"
+                    >
+                      Билеты
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    className="action-btn action-btn--outline"
+                    onClick={() => handleShare(modalEventView.title)}
+                  >
+                    {shareFeedback || 'Поделиться'}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="full-card-modal__body">
+                {modalImages.length > 0 && (
+                  <div className="full-card-gallery">
+                    {modalImages.map((img) => (
+                      <img
+                        key={img.id}
+                        src={img.url}
+                        alt={modalObjectInfo?.name || 'Фото объекта'}
+                        className="full-card-gallery__img"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+
+                <h2 className="full-card-modal__title">
+                  {modalObjectInfo?.name || 'Объект карты'}
+                </h2>
+
+                {modalObjectInfo?.address && (
+                  <p className="full-card-modal__meta">{modalObjectInfo.address}</p>
+                )}
+
+                {modalObjectInfo?.description && (
+                  <div className="full-card-section">
+                    <h3>Описание</h3>
+                    <p>{modalObjectInfo.description}</p>
+                  </div>
+                )}
+
+                {modalObjectInfo?.historyNote && (
+                  <div className="full-card-section full-card-section--history">
+                    <h3>Историческая справка</h3>
+                    <p>{modalObjectInfo.historyNote}</p>
+                  </div>
+                )}
+
+                {modalWorkingHours.length > 0 && (
+                  <div className="full-card-section">
+                    <h3>Режим работы</h3>
+                    <ul className="full-card-hours">
+                      {modalWorkingHours.map((line, idx) => (
+                        <li key={idx}>{line}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {modalEvents.length > 0 && (
+                  <div className="full-card-section">
+                    <h3>Мероприятия на этой площадке ({modalEvents.length})</h3>
+                    <div className="full-card-sublist">
+                      {modalEvents.map((ev) => (
+                        <button
+                          key={ev.id}
+                          type="button"
+                          className="full-card-subitem full-card-subitem--clickable"
+                          onClick={() => {
+                            handleCloseFullModal();
+                            handleEventSelect(ev);
+                          }}
+                        >
+                          <strong>{ev.title}</strong>
+                          {ev.shortDescription && <span>{ev.shortDescription}</span>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="full-card-section">
+                  <h3>Комментарии {modalComments.length > 0 ? `(${modalComments.length})` : ''}</h3>
+                  {modalComments.length === 0 ? (
+                    <p className="full-card-muted">Пока нет комментариев.</p>
+                  ) : (
+                    <div className="full-card-sublist">
+                      {modalComments.map((c) => (
+                        <div key={c.id} className="full-card-subitem">
+                          <div className="full-card-comment-head">
+                            <strong>{c.author}</strong>
+                            <span>
+                              {c.rating ? `★ ${c.rating} · ` : ''}
+                              {formatCommentDate(c.createdAt)}
+                            </span>
+                          </div>
+                          {c.text && <p>{c.text}</p>}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="full-card-modal__actions">
+                  {(modalObjectInfo?.yandexMapsUrl || getPlaceCoords(fullModal.target)) && (
+                    <button
+                      type="button"
+                      className="action-btn action-btn--dark"
+                      onClick={() =>
+                        handleOpenRoute({
+                          yandexMapsUrl: modalObjectInfo?.yandexMapsUrl,
+                          coords: getPlaceCoords(fullModal.target),
+                        })
+                      }
+                    >
+                      Открыть на Яндекс.Картах
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="action-btn action-btn--outline"
+                    onClick={() => {
+                      const favKey = getPlaceKey(fullModal.target);
+                      if (favKey) toggleFavorite(favKey);
+                    }}
+                  >
+                    {isFavorite(getPlaceKey(fullModal.target))
+                      ? '★ В избранном'
+                      : '☆ В избранное'}
+                  </button>
+                  <button
+                    type="button"
+                    className="action-btn action-btn--outline"
+                    onClick={() => handleShare(modalObjectInfo?.name)}
+                  >
+                    {shareFeedback || 'Поделиться'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </article>
+        </div>
+      )}
 
       <footer className="site-footer">
         <strong>Обнинск ближе</strong>

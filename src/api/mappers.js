@@ -1,146 +1,220 @@
+function toNullableNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
 export function extractList(data) {
   if (Array.isArray(data)) return data;
-  if (!data || typeof data !== 'object') return null;
-
-  const candidates = [
-    data.items,
-    data.objects,
-    data.places,
-    data.events,
-    data.comments,
-    data.results,
-    data.data,
-  ];
-
-  return candidates.find(Array.isArray) ?? null;
+  if (data && typeof data === 'object') {
+    for (const key of ['items', 'results', 'data', 'objects', 'events', 'comments']) {
+      if (Array.isArray(data[key])) return data[key];
+    }
+  }
+  return null;
 }
 
-function toNumber(value) {
-  if (value === null || value === undefined || value === '') return NaN;
-  return Number(value);
+function normalizeCategories(list) {
+  if (!Array.isArray(list)) return [];
+  return [...list]
+    .sort((a, b) => (a?.sort_order ?? 0) - (b?.sort_order ?? 0))
+    .map((c) => {
+      if (typeof c === 'string') {
+        return { id: c, kind: null, slug: c, name: c, sortOrder: 0 };
+      }
+      return {
+        id: String(c.id ?? c.slug ?? c.name),
+        kind: c.kind ?? null,
+        slug: c.slug ?? '',
+        name: c.name ?? c.slug ?? '',
+        sortOrder: c.sort_order ?? 0,
+      };
+    })
+    .filter((c) => Boolean(c.name));
 }
 
-function unwrapItem(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  return raw.data ?? raw.object ?? raw.place ?? raw.item ?? raw.properties ?? raw;
+function normalizeImages(list) {
+  if (!Array.isArray(list)) return [];
+  return [...list]
+    .sort((a, b) => (a?.sort_order ?? 0) - (b?.sort_order ?? 0))
+    .map((img, idx) => {
+      if (typeof img === 'string') {
+        return { id: String(idx), storagePath: img, sortOrder: idx };
+      }
+      return {
+        id: String(img.id ?? idx),
+        storagePath: img.storage_path ?? img.url ?? img.image_url ?? '',
+        sortOrder: img.sort_order ?? idx,
+      };
+    })
+    .filter((img) => Boolean(img.storagePath));
 }
 
-function pickTitle(item) {
-  if (!item || typeof item !== 'object') return '';
-
-  const candidates = [
-    item.name,
-    item.title,
-    item.short_title,
-    item.place_name,
-    item.object_name,
-    item.display_name,
-    item.full_name,
-    item.label,
-    item.caption,
-  ];
-
-  const found = candidates.find((v) => {
-    if (typeof v !== 'string') return false;
-    const trimmed = v.trim();
-    return trimmed.length > 0 && trimmed.toLowerCase() !== 'без названия';
-  });
-
-  return found ? found.trim() : '';
-}
-
+/**
+ * MapObjectsResponse -> лёгкая точка на карте { id, lat, lng }
+ */
 export function normalizeMapObject(raw) {
-  const item = unwrapItem(raw);
-  if (!item) return null;
+  if (!raw || typeof raw !== 'object') return null;
 
-  const lng = toNumber(
-    item.lng ??
-      item.longitude ??
-      item.lon ??
-      item.location?.lng ??
-      item.location?.lon ??
-      item.coordinates?.[0]
-  );
-  const lat = toNumber(
-    item.lat ??
-      item.latitude ??
-      item.location?.lat ??
-      item.coordinates?.[1]
-  );
-
-  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+  const lat = toNullableNumber(raw.lat ?? raw.latitude);
+  const lng = toNullableNumber(raw.lon ?? raw.lng ?? raw.longitude);
+  if (lat === null || lng === null) return null;
 
   return {
-    id: item.id ?? item.object_id ?? item.uuid ?? item.title ?? item.name,
-    title: pickTitle(item),
-    description: item.description ?? item.short_description ?? '',
-    address: item.address ?? item.full_address ?? '',
-    lng,
+    id: raw.id !== undefined && raw.id !== null ? String(raw.id) : `${lng},${lat}`,
     lat,
-    category: item.category ?? item.category_name ?? null,
-    color: item.color || '#5B4DFF',
-    imageUrl: item.image_url ?? item.imageUrl ?? item.preview_image ?? null,
-    visible: item.visible !== false,
-    raw: item,
+    lng,
+    name: raw.name ?? raw.title ?? '',
+    title: raw.name ?? raw.title ?? '',
+    shortDescription: raw.short_description ?? null,
+    description: raw.description ?? null,
+    address: raw.address ?? null,
+    yandexMapsUrl: raw.yandex_maps_url ?? null,
+    categories: normalizeCategories(raw.categories),
+    images: normalizeImages(raw.images),
+    raw,
   };
 }
 
+/**
+ * MapObjectPreviewSchema -> краткое превью по клику на точку
+ */
 export function normalizeMapObjectPreview(raw) {
-  const item = unwrapItem(raw);
-  if (!item) return null;
+  if (!raw || typeof raw !== 'object') return null;
+
+  const categories = normalizeCategories(raw.categories);
+  const images = normalizeImages(raw.images);
 
   return {
-    id: item.id ?? item.object_id ?? item.uuid ?? null,
-    title: pickTitle(item),
-    description: item.description ?? item.short_description ?? '',
-    address: item.address ?? item.full_address ?? '',
-    category: item.category ?? item.category_name ?? null,
-    rating: item.rating ?? null,
-    imageUrl: item.image_url ?? item.imageUrl ?? item.preview_image ?? null,
-    raw: item,
+    id: raw.id !== undefined && raw.id !== null ? String(raw.id) : '',
+    name: raw.name ?? raw.title ?? '',
+    title: raw.name ?? raw.title ?? '',
+    shortDescription: raw.short_description ?? raw.description ?? '',
+    description: raw.short_description ?? raw.description ?? '',
+    yandexMapsUrl: raw.yandex_maps_url ?? null,
+    address: raw.address ?? null,
+    rating: raw.rating ?? null,
+    categories,
+    images,
+    imageUrl: images[0]?.storagePath ?? raw.image_url ?? null,
+    raw,
   };
 }
 
+/**
+ * MapObjectSchema -> полная карточка объекта карты
+ */
 export function normalizeMapObjectInfo(raw) {
-  const item = unwrapItem(raw);
-  if (!item) return null;
+  if (!raw || typeof raw !== 'object') return null;
+
+  const lat = toNullableNumber(raw.lat ?? raw.latitude);
+  const lng = toNullableNumber(raw.lon ?? raw.lng ?? raw.longitude);
+  const categories = normalizeCategories(raw.categories);
+  const images = normalizeImages(raw.images);
 
   return {
-    ...normalizeMapObjectPreview(item),
-    fullDescription: item.full_description ?? item.description ?? '',
-    workingHours: item.working_hours ?? item.schedule ?? null,
-    contacts: item.contacts ?? null,
-    photos: Array.isArray(item.photos) ? item.photos : [],
-    raw: item,
+    id: raw.id !== undefined && raw.id !== null ? String(raw.id) : '',
+    name: raw.name ?? raw.title ?? '',
+    title: raw.name ?? raw.title ?? '',
+    shortDescription: raw.short_description ?? null,
+    description: raw.description ?? '',
+    historyNote: raw.history_note ?? null,
+    address: raw.address ?? null,
+    lat,
+    lng,
+    hasCoords: lat !== null && lng !== null,
+    yandexMapsUrl: raw.yandex_maps_url ?? null,
+    workingHours: raw.working_hours ?? null,
+    rating: raw.rating ?? null,
+    categories,
+    images,
+    imageUrl: images[0]?.storagePath ?? raw.image_url ?? null,
+    raw,
   };
 }
 
-export function normalizeComment(raw, index) {
-  const item = unwrapItem(raw);
-  if (!item) return null;
+/**
+ * Комментарий объекта карты
+ */
+export function normalizeComment(raw, index = 0) {
+  if (!raw || typeof raw !== 'object') return null;
 
   return {
-    id: item.id ?? `comment-${index}`,
-    author: item.author ?? item.username ?? item.user_name ?? 'Гость',
-    text: item.text ?? item.content ?? item.body ?? '',
-    rating: item.rating ?? null,
-    createdAt: item.created_at ?? item.createdAt ?? null,
-    raw: item,
+    id: String(raw.id ?? index),
+    author:
+      raw.author_name ??
+      raw.user_name ??
+      raw.username ??
+      raw.author?.name ??
+      'Житель Обнинска',
+    text: raw.text ?? raw.content ?? raw.body ?? raw.comment ?? '',
+    rating: raw.rating ?? null,
+    createdAt: raw.created_at ?? raw.createdAt ?? null,
+    raw,
   };
 }
 
-export function normalizeObjectEvent(raw, index) {
-  const item = unwrapItem(raw);
-  if (!item) return null;
+/**
+ * EventPlaceResponse -> событие, привязанное к объекту карты
+ */
+export function normalizeObjectEvent(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.id) return null;
 
   return {
-    id: item.id ?? `event-${index}`,
-    title: pickTitle(item) || 'Мероприятие',
-    description: item.description ?? '',
-    date: item.date ?? item.start_date ?? null,
-    time: item.time ?? item.start_time ?? '',
-    place: item.place ?? item.place_name ?? '',
-    location: item.location ?? null,
-    raw: item,
+    id: String(raw.id),
+    title: raw.title ?? raw.name ?? 'Мероприятие',
+    shortDescription: raw.short_description ?? raw.description ?? null,
+    categories: normalizeCategories(raw.categories),
+    startsAt: raw.starts_at ?? null,
+    raw,
   };
+}
+
+/**
+ * EventMapPointResponse -> точка мероприятия для карты
+ */
+export function normalizeEventMapPoint(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.id) return null;
+
+  const lat = toNullableNumber(raw.lat);
+  const lng = toNullableNumber(raw.lon ?? raw.lng);
+
+  return {
+    id: String(raw.id),
+    lat,
+    lng,
+    hasCoords: lat !== null && lng !== null,
+    categorySlug: raw.category_slug ?? null,
+    raw,
+  };
+}
+
+/**
+ * EventResponse -> полная карточка мероприятия
+ */
+export function normalizeEventInfo(raw) {
+  if (!raw || typeof raw !== 'object' || !raw.id) return null;
+
+  return {
+    id: String(raw.id),
+    title: raw.title ?? '',
+    shortDescription: raw.short_description ?? null,
+    description: raw.description ?? null,
+    startsAt: raw.starts_at ?? null,
+    endsAt: raw.ends_at ?? null,
+    placeId: raw.place_id ? String(raw.place_id) : null,
+    yandexMapsUrl: raw.yandex_maps_url ?? null,
+    ticketsUrl: raw.tickets_url ?? null,
+    organizerId: raw.organizer_id ? String(raw.organizer_id) : null,
+    status: raw.status ?? null,
+    createdBy: raw.created_by ? String(raw.created_by) : null,
+    raw,
+  };
+}
+
+/**
+ * MapObjectSchema | None -> площадка, к которой привязано мероприятие
+ */
+export function normalizeEventMapObject(raw) {
+  return normalizeMapObjectInfo(raw);
 }

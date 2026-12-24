@@ -998,3 +998,349 @@ button {
     display: block;
   }
 }
+.map-pill-marker--event {
+  background: #0068AC;
+  color: #FFFFFF;
+  border-color: #00548B;
+}
+
+.map-pill-marker--event.map-pill-marker--active {
+  background: #22201E;
+  color: #FFFFFF;
+  border-color: #22201E;
+}
+
+a.action-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ================= КРУГЛЫЕ МАРКЕРЫ НА КАРТЕ ================= */
+/* Внешняя обёртка: НЕ задаём position, transform и transition — ими управляет MapLibre */
+.map-dot-anchor {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.map-dot-marker {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2.5px solid #FFFFFF;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(34, 32, 30, 0.28);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.map-dot-marker:hover {
+  transform: scale(1.28);
+}
+
+/* Объекты карты — фирменный синий */
+.map-dot-marker--object {
+  background: #0068AC;
+}
+
+.map-dot-marker--object.map-dot-marker--active {
+  transform: scale(1.42);
+  box-shadow: 0 0 0 5px rgba(0, 104, 172, 0.28), 0 3px 10px rgba(34, 32, 30, 0.35);
+}
+
+/* События — яркий оранжевый */
+.map-dot-marker--event {
+  background: #EA580C;
+}
+
+.map-dot-marker--event.map-dot-marker--active {
+  transform: scale(1.42);
+  box-shadow: 0 0 0 5px rgba(234, 88, 12, 0.3), 0 3px 10px rgba(34, 32, 30, 0.35);
+}
+
+/* Легенда цветов на карте */
+.map-legend {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(34, 32, 30, 0.14);
+  box-shadow: 0 2px 10px rgba(34, 32, 30, 0.1);
+  font-size: 12px;
+  font-weight: 600;
+  color: #22201E;
+}
+
+.map-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.map-legend__dot {
+  display: inline-block;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.5px solid #FFFFFF;
+  box-shadow: 0 0 0 1px rgba(34, 32, 30, 0.16);
+}
+
+.map-legend__dot--object {
+  background: #0068AC;
+}
+
+.map-legend__dot--event {
+  background: #EA580C;
+}
+
+/* Бейдж события и превью-фото в боковой карточке */
+.small-pill--event {
+  background: #EA580C;
+  color: #FFFFFF;
+  border-color: #EA580C;
+}
+
+.detail-card__preview-img-wrap {
+  margin: 10px 0 12px;
+  border-radius: 12px;
+  overflow: hidden;
+  max-height: 160px;
+}
+
+.detail-card__preview-img {
+  width: 100%;
+  height: 160px;
+  object-fit: cover;
+  display: block;
+}
+
+.detail-card__legend-hint {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  color: #555;
+}
+
+.detail-card__legend-hint span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.action-btn--blue {
+  background: #0068AC;
+  color: #FFFFFF;
+  border: 1px solid #0068AC;
+}
+
+.action-btn--blue:hover {
+  background: #00548B;
+}
+
+a.action-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ================= БОЛЬШАЯ МОДАЛЬНАЯ КАРТОЧКА ================= */
+.full-card-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(34, 32, 30, 0.56);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.full-card-modal {
+  width: 100%;
+  max-width: 760px;
+  max-height: 88vh;
+  overflow-y: auto;
+  background: #FFFFFF;
+  color: #22201E;
+  border-radius: 22px;
+  border: 1px solid rgba(34, 32, 30, 0.14);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+  padding: 24px 28px 28px;
+}
+
+.full-card-modal__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.full-card-modal__close {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(34, 32, 30, 0.18);
+  background: #F7F5F0;
+  color: #22201E;
+  font-size: 16px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.full-card-modal__close:hover {
+  background: #EAE5DC;
+}
+
+.full-card-modal__title {
+  font-size: 26px;
+  line-height: 1.2;
+  margin: 0 0 8px;
+}
+
+.full-card-modal__meta {
+  font-size: 14px;
+  color: #66615B;
+  margin: 0 0 18px;
+}
+
+.full-card-modal__loading,
+.full-card-modal__error {
+  padding: 36px 0;
+  text-align: center;
+  font-size: 15px;
+  color: #66615B;
+}
+
+.full-card-modal__error {
+  color: #B91C1C;
+}
+
+.full-card-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.full-card-gallery__img {
+  width: 100%;
+  height: 200px;
+  object-fit: cover;
+  border-radius: 14px;
+  display: block;
+}
+
+.full-card-section {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid rgba(34, 32, 30, 0.1);
+}
+
+.full-card-section h3 {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0 0 8px;
+  color: #22201E;
+}
+
+.full-card-section p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #3A3733;
+  white-space: pre-line;
+}
+
+.full-card-section--history {
+  background: #F7F5F0;
+  border-top: none;
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+
+.full-card-hours {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #3A3733;
+}
+
+.full-card-sublist {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.full-card-subitem {
+  background: #F7F5F0;
+  border: 1px solid rgba(34, 32, 30, 0.08);
+  border-radius: 12px;
+  padding: 12px 14px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.full-card-subitem--clickable {
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.full-card-subitem--clickable:hover {
+  background: #EFECE4;
+  border-color: #0068AC;
+}
+
+.full-card-subitem span {
+  font-size: 13px;
+  color: #5C5751;
+}
+
+.full-card-comment-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: #5C5751;
+}
+
+.full-card-muted {
+  color: #7B7670 !important;
+}
+
+.full-card-modal__actions {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid rgba(34, 32, 30, 0.1);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .full-card-modal {
+    padding: 18px;
+    border-radius: 18px;
+  }
+
+  .full-card-modal__title {
+    font-size: 21px;
+  }
+}
